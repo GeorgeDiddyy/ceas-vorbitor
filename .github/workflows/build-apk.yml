@@ -20,14 +20,13 @@ jobs:
         run: |
           mkdir -p www
           cp index.html www/
-      - name: Initialize Capacitor 6 & Android
+      - name: Build Android APK
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/text-to-speech@6
           npx cap init "Ceas Vorbitor" "com.ceas.vorbitor" --web-dir=www
           npx cap add android
-      - name: Build Debug APK
-        run: |
+          npx cap sync android
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug

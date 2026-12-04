@@ -15,15 +15,15 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
       - name: Prepare Web Assets
         run: |
           mkdir -p www
           cp index.html www/
-      - name: Initialize Capacitor & Android
+      - name: Initialize Capacitor 6 & Android
         run: |
           npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap init "Ceas Vorbitor" "com.ceas.vorbitor" --web-dir=www
           npx cap add android
       - name: Build Debug APK

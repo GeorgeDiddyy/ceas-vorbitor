@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ceas Vorbitor</title>
     <style>
-        :root { --bg: #121212; --card: #1e1e1e; --text: #ffffff; --accent: #00e676; --off: #ff5252; }
+        :root { --bg: #121212; --card: #1e1e1e; --text: #ffffff; --accent: #00e676; --off: #ff5252; --warn: #ffb74d; }
         body { font-family: -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
         .container { width: 100%; max-width: 400px; }
         .clock-display { font-size: 3.5rem; font-weight: bold; text-align: center; margin: 10px 0 5px 0; font-variant-numeric: tabular-nums; }
@@ -16,7 +16,7 @@
         .power-btn.on { background: var(--accent); color: #000; }
         .card { background: var(--card); padding: 15px; border-radius: 12px; margin-bottom: 15px; }
         .card h3 { margin-top: 0; margin-bottom: 12px; font-size: 1rem; color: #aaa; }
-        .counter-box { display: flex; align-items: center; justify-content: space-between; background: #2c2c2c; padding: 8px; border-radius: 10px; }
+        .counter-box { display: flex; align-items: center; justify-content: space-between; background: #2c2c2c; padding: 8px; border-radius: 10px; margin-bottom: 8px; }
         .counter-btn { width: 50px; height: 50px; font-size: 1.8rem; font-weight: bold; background: #3d3d3d; color: var(--accent); border: none; border-radius: 8px; cursor: pointer; }
         .counter-value { text-align: center; }
         .minute-input { width: 75px; font-size: 1.6rem; font-weight: bold; text-align: center; background: #1e1e1e; color: white; border: 1px solid #555; border-radius: 6px; padding: 4px; }
@@ -38,8 +38,9 @@
         .bat-toggle.on { background: var(--accent); color: #000; }
         .bat-toggle.off { background: #444; color: #ccc; }
         .bat-status { font-size: 0.85rem; color: #aaa; margin-top: 8px; text-align: center; }
-        .ex-display { text-align: center; font-size: 2rem; font-weight: bold; color: var(--accent); margin: 10px 0; font-variant-numeric: tabular-nums; }
-        .ex-btn { width: 100%; padding: 12px; background: #2b4a3a; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; margin-top: 8px; }
+        .loop-row { display: flex; justify-content: space-between; align-items: center; background: #262626; padding: 10px; border-radius: 8px; margin-top: 8px; font-size: 0.95rem; }
+        .ex-display { text-align: center; font-size: 1.9rem; font-weight: bold; color: var(--accent); margin: 12px 0 8px 0; font-variant-numeric: tabular-nums; }
+        .ex-btn { width: 100%; padding: 14px; background: #2b4a3a; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; font-size: 1.05rem; font-weight: bold; cursor: pointer; }
         .test-btn { width: 100%; padding: 14px; background: #333; color: white; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; }
         .note { font-size: 0.8rem; color: #888; text-align: center; margin-top: 10px; }
     </style>
@@ -108,44 +109,60 @@
     </div>
     <div class="card">
         <div class="bat-header">
-            <h3 style="margin:0;">5. Cronometru Exerciții (Buton Volum)</h3>
+            <h3 style="margin:0;">5. Cronometru Exerciții (Ecran stins)</h3>
             <button id="exToggleBtn" class="bat-toggle on" onclick="toggleExerciseMode()">ON</button>
         </div>
         <div class="counter-box">
             <button class="counter-btn" onclick="changeExerciseMinutes(-1)">−</button>
             <div class="counter-value">
                 <input type="number" id="exMinutesInput" class="minute-input" min="1" max="60" value="2" onchange="manualExerciseMinutes(this.value)">
-                <small>minute pe serie (start cu Volum +/-)</small>
+                <small>minute pe serie (exercițiu)</small>
             </div>
             <button class="counter-btn" onclick="changeExerciseMinutes(1)">+</button>
+        </div>
+        <div class="loop-row">
+            <label style="cursor:pointer;"><input type="checkbox" id="exLoopCheck" onchange="toggleExLoop()"> Repetă automat în buclă (pauză):</label>
+            <div>
+                <button style="background:#3d3d3d;color:white;border:none;padding:4px 10px;border-radius:4px;font-weight:bold;" onclick="changeRestSec(-10)">−</button>
+                <span id="exRestLabel" style="margin:0 6px;font-weight:bold;color:var(--warn);">30s</span>
+                <button style="background:#3d3d3d;color:white;border:none;padding:4px 10px;border-radius:4px;font-weight:bold;" onclick="changeRestSec(10)">+</button>
+            </div>
         </div>
         <div class="ex-display" id="exCountdownDisplay">Pregătit (02:00)</div>
         <button class="ex-btn" id="exManualBtn" onclick="toggleExerciseTimer()">▶ Start / Stop Cronometru</button>
     </div>
     <button class="test-btn" onclick="triggerAlert(true)">🔊 Testează sunetul acum</button>
-    <p class="note">Apasă butonul fizic de Volum (+ sau -) pentru a porni/opri cronometrul de exerciții.</p>
+    <p class="note">Cu ecranul stins: folosește Modul Automat în buclă, butonul căștilor (Play/Pauză) sau butonul Play de pe ecranul blocat.</p>
 </div>
 <script>
     let isRunning = false, timerId = null, lastTriggeredKey = "", intervalMinutes = 60, appVolume = 1.0;
     let activeHours = Array.from({length: 24}, (_, i) => i >= 8 && i <= 22);
     let silentCtx = null, silentOsc = null, customAudioData = null, customAudioName = "", currentAudioPlayer = null;
     let startEpochMinute = 0, batAlertEnabled = true, batTargetPercent = 95, batAlreadyAlarmed = false, batteryRef = null;
-    let exModeEnabled = true, exDurationMinutes = 2, exEndTime = 0, exActive = false, lastTriggerDebounce = 0;
 
-    // Functie apelata direct de Java (MainActivity) la apasarea butonului fizic de Volum
+    let exModeEnabled = true, exDurationMinutes = 2, exLoopEnabled = false, exRestSeconds = 30;
+    let exEndTime = 0, exPhase = 'idle', exSetCount = 0, lastTriggerDebounce = 0;
+
     window.onHardwareVolumePress = function() {
         const now = Date.now();
         if (now - lastTriggerDebounce < 600) return;
         lastTriggerDebounce = now;
-        if (exModeEnabled) {
-            toggleExerciseTimer();
-        }
+        if (exModeEnabled) toggleExerciseTimer();
     };
 
     function toggleExerciseMode() {
         exModeEnabled = !exModeEnabled;
-        if (!exModeEnabled && exActive) stopExerciseTimer(false);
+        if (!exModeEnabled && exPhase !== 'idle') stopExerciseTimer(false);
         updateExerciseUI(); saveSettings();
+    }
+    function toggleExLoop() {
+        exLoopEnabled = document.getElementById('exLoopCheck').checked;
+        saveSettings();
+    }
+    function changeRestSec(d) {
+        exRestSeconds = Math.min(300, Math.max(10, exRestSeconds + d));
+        document.getElementById('exRestLabel').textContent = exRestSeconds + 's';
+        saveSettings();
     }
     function changeExerciseMinutes(d) {
         exDurationMinutes = Math.min(60, Math.max(1, exDurationMinutes + d));
@@ -161,8 +178,12 @@
         btn.textContent = exModeEnabled ? 'ON' : 'OFF';
         btn.className = 'bat-toggle ' + (exModeEnabled ? 'on' : 'off');
         document.getElementById('exMinutesInput').value = exDurationMinutes;
-        if (!exActive) {
-            document.getElementById('exCountdownDisplay').textContent = 'Pregătit (' + String(exDurationMinutes).padStart(2, '0') + ':00)';
+        document.getElementById('exLoopCheck').checked = exLoopEnabled;
+        document.getElementById('exRestLabel').textContent = exRestSeconds + 's';
+        const disp = document.getElementById('exCountdownDisplay');
+        if (exPhase === 'idle') {
+            disp.style.color = 'var(--accent)';
+            disp.textContent = 'Pregătit (' + String(exDurationMinutes).padStart(2, '0') + ':00)';
             document.getElementById('exManualBtn').textContent = '▶ Start Cronometru';
         } else {
             document.getElementById('exManualBtn').textContent = '⏹ Oprește Cronometrul';
@@ -170,32 +191,61 @@
     }
     function toggleExerciseTimer() {
         if (!exModeEnabled) return;
-        if (exActive) {
+        if (exPhase !== 'idle') {
             stopExerciseTimer(true);
         } else {
-            exActive = true;
+            exPhase = 'work';
+            exSetCount = 1;
             exEndTime = Date.now() + exDurationMinutes * 60000;
             playBeep();
             updateExerciseUI();
         }
     }
     function stopExerciseTimer(withBeep = true) {
-        exActive = false; exEndTime = 0;
+        exPhase = 'idle'; exEndTime = 0; exSetCount = 0;
         if (withBeep) playBeep();
         updateExerciseUI();
     }
     function checkExerciseTimer() {
-        if (!exActive) return;
+        if (exPhase === 'idle') return;
         const remMs = exEndTime - Date.now();
+        const disp = document.getElementById('exCountdownDisplay');
         if (remMs <= 0) {
-            exActive = false; exEndTime = 0;
-            updateExerciseUI();
-            playTripleBeep();
+            if (exPhase === 'work') {
+                playTripleBeep();
+                if (exLoopEnabled) {
+                    exPhase = 'rest';
+                    exEndTime = Date.now() + exRestSeconds * 1000;
+                } else {
+                    exPhase = 'idle'; exEndTime = 0;
+                    updateExerciseUI();
+                }
+            } else if (exPhase === 'rest') {
+                exPhase = 'work';
+                exSetCount++;
+                exEndTime = Date.now() + exDurationMinutes * 60000;
+                playLongStartBeep();
+            }
             return;
         }
         const totalSec = Math.ceil(remMs / 1000);
         const m = Math.floor(totalSec / 60), s = totalSec % 60;
-        document.getElementById('exCountdownDisplay').textContent = '⏱️ ' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+        const timeStr = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+        if (exPhase === 'work') {
+            disp.style.color = 'var(--accent)';
+            disp.textContent = '💪 Seria ' + exSetCount + ': ' + timeStr;
+        } else {
+            disp.style.color = 'var(--warn)';
+            disp.textContent = '😮‍💨 Pauză: ' + timeStr;
+        }
+    }
+    function playLongStartBeep() {
+        if (appVolume <= 0) return;
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'sine'; osc.frequency.setValueAtTime(1046, ctx.currentTime);
+        gain.gain.setValueAtTime(appVolume * 0.6, ctx.currentTime);
+        osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.7);
     }
 
     async function startNativeForegroundService() {
@@ -336,10 +386,10 @@
     function saveSettings() {
         const checkedRadio = document.querySelector('input[name="mode"]:checked');
         const mode = checkedRadio ? checkedRadio.value : 'full';
-        localStorage.setItem('ceas_settings_fg6', JSON.stringify({
+        localStorage.setItem('ceas_settings_fg7', JSON.stringify({
             mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100),
             batAlertEnabled, batTargetPercent, isRunning, startEpochMinute,
-            exModeEnabled, exDurationMinutes
+            exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds
         }));
     }
     async function applyRunningState(runState) {
@@ -356,12 +406,12 @@
             await stopNativeForegroundService();
             stopBackgroundKeepAlive(); clearInterval(timerId); timerId = null;
             if (currentAudioPlayer) currentAudioPlayer.pause();
-            if (exActive) stopExerciseTimer(false);
+            if (exPhase !== 'idle') stopExerciseTimer(false);
             updateCountdown(new Date());
         }
     }
     function loadSettings() {
-        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg6'));
+        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg7'));
         let shouldAutoStart = false;
         if (saved) {
             activeHours = saved.activeHours || activeHours;
@@ -375,6 +425,8 @@
             if (saved.startEpochMinute) startEpochMinute = saved.startEpochMinute;
             if (saved.exModeEnabled !== undefined) exModeEnabled = saved.exModeEnabled;
             if (saved.exDurationMinutes !== undefined) exDurationMinutes = saved.exDurationMinutes;
+            if (saved.exLoopEnabled !== undefined) exLoopEnabled = saved.exLoopEnabled;
+            if (saved.exRestSeconds !== undefined) exRestSeconds = saved.exRestSeconds;
             const targetMode = saved.mode || 'full';
             const radio = document.querySelector('input[name="mode"][value="' + targetMode + '"]');
             if (radio) radio.checked = true;

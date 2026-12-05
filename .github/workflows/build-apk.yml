@@ -31,10 +31,14 @@ jobs:
           cp CeasService.java android/app/src/main/java/com/ceas/vorbitor/CeasService.java
           cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/MainActivity.java
           package com.ceas.vorbitor;
+          import android.Manifest;
           import android.content.*;
+          import android.content.pm.PackageManager;
           import android.os.*;
           import android.view.KeyEvent;
           import android.webkit.JavascriptInterface;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
@@ -48,6 +52,13 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                          ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 202);
+                      }
+                  }
+                  sendSvc(CeasService.ACT_REFRESH);
+
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().addJavascriptInterface(new Object() {
                           @JavascriptInterface
@@ -64,6 +75,7 @@ jobs:
                               CeasService.exLoopEnabled = exLoop;
                               CeasService.exRestSeconds = exRest;
                               CeasService.exVoice321Enabled = ex321;
+                              sendSvc(CeasService.ACT_REFRESH);
                           }
                           @JavascriptInterface public void startClockService() { sendSvc(CeasService.ACT_START); }
                           @JavascriptInterface public void stopClockService() { sendSvc(CeasService.ACT_STOP); }

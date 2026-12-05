@@ -158,7 +158,7 @@
         <button class="ex-btn" id="exManualBtn" onclick="toggleExerciseTimer()">▶ Start / Stop Cronometru</button>
     </div>
     <button class="test-btn" onclick="triggerAlert(true)">🔊 Testează sunetul ceasului</button>
-    <p class="note">Căști: Play/Pauză = Start/Stop | Next/Prev = Schimbă 1–5 min vocal.</p>
+    <p class="note">Pe ecranul de blocare vezi live atât timpul rămas din exercițiu, cât și timpul până la anunțul orei.</p>
 </div>
 <script>
     let isRunning = false, timerId = null, lastTriggeredKey = "", intervalMinutes = 60, appVolume = 1.0;
@@ -169,6 +169,11 @@
     let exModeEnabled = true, exDurationMinutes = 2, exLoopEnabled = false, exRestSeconds = 30, exVoice321Enabled = true;
     let exUseCustomSound = false, exCustomAudioData = null, exCustomAudioName = "", exAudioPlayer = null;
     let exEndTime = 0, exPhase = 'idle', exSetCount = 0, lastTriggerDebounce = 0, lastSpoken321 = -1;
+
+    // Textele live pentru notificarea din bara de sus / lock screen
+    let liveNextClockText = "Ceas activ";
+    let liveExerciseText = "";
+    let lastNotifTitle = "", lastNotifBody = "";
 
     async function speakShortInfo(txt) {
         if (appVolume <= 0) return;
@@ -236,15 +241,15 @@
         };
         reader.readAsDataURL(file);
     }
-    function playExCustomOrFallback(fallbackFn) {
+    function playExFinishSound() {
         if (appVolume <= 0) return;
         if (exUseCustomSound && exCustomAudioData) {
             if (exAudioPlayer) { exAudioPlayer.pause(); exAudioPlayer.currentTime = 0; }
             exAudioPlayer = new Audio(exCustomAudioData);
             exAudioPlayer.volume = appVolume;
-            exAudioPlayer.play().catch(() => fallbackFn());
+            exAudioPlayer.play().catch(() => playTripleBeep());
         } else {
-            fallbackFn();
+            playTripleBeep();
         }
     }
     function stepRestTime(dir) {
@@ -292,6 +297,7 @@
         document.getElementById('exRestMinInput').value = (exRestSeconds >= 60) ? Math.floor(exRestSeconds / 60) : '';
         const disp = document.getElementById('exCountdownDisplay');
         if (exPhase === 'idle') {
+            liveExerciseText = "";
             disp.style.color = 'var(--accent)';
             disp.textContent = 'Pregătit (' + String(exDurationMinutes).padStart(2, '0') + ':00)';
             document.getElementById('exManualBtn').textContent = '▶ Start Cronometru';
@@ -310,34 +316,38 @@
             exEndTime = Date.now() + exDurationMinutes * 60000;
             playBeep();
             updateExerciseUI();
+            checkExerciseTimer();
         }
     }
     function stopExerciseTimer(withBeep = true) {
-        exPhase = 'idle'; exEndTime = 0; exSetCount = 0; lastSpoken321 = -1;
+        exPhase = 'idle'; exEndTime = 0; exSetCount = 0; lastSpoken321 = -1; liveExerciseText = "";
         if (exAudioPlayer) exAudioPlayer.pause();
         if (withBeep) playBeep();
         updateExerciseUI();
     }
     function checkExerciseTimer() {
-        if (exPhase === 'idle') return;
+        if (exPhase === 'idle') {
+            liveExerciseText = "";
+            return;
+        }
         const remMs = exEndTime - Date.now();
         const disp = document.getElementById('exCountdownDisplay');
         if (remMs <= 0) {
             lastSpoken321 = -1;
             if (exPhase === 'work') {
-                playExCustomOrFallback(playTripleBeep);
+                playExFinishSound();
                 if (exLoopEnabled) {
                     exPhase = 'rest';
                     exEndTime = Date.now() + exRestSeconds * 1000;
                 } else {
-                    exPhase = 'idle'; exEndTime = 0;
+                    exPhase = 'idle'; exEndTime = 0; liveExerciseText = "";
                     updateExerciseUI();
                 }
             } else if (exPhase === 'rest') {
                 exPhase = 'work';
                 exSetCount++;
                 exEndTime = Date.now() + exDurationMinutes * 60000;
-                playExCustomOrFallback(playLongStartBeep);
+                playExFinishSound();
             }
             return;
         }
@@ -350,19 +360,14 @@
         const timeStr = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         if (exPhase === 'work') {
             disp.style.color = 'var(--accent)';
+            const label = (exLoopEnabled ? '💪 Seria ' + exSetCount + ': ' : '💪 Exercițiu: ') + timeStr + ' rămase';
             disp.textContent = (exLoopEnabled ? '💪 Seria ' + exSetCount + ': ' : '💪 ') + timeStr;
+            liveExerciseText = label;
         } else {
             disp.style.color = 'var(--warn)';
             disp.textContent = '😮‍💨 Pauză: ' + timeStr;
+            liveExerciseText = '😮‍💨 Pauză: ' + timeStr + ' rămase';
         }
-    }
-    function playLongStartBeep() {
-        if (appVolume <= 0) return;
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator(), gain = ctx.createGain();
-        osc.type = 'sine'; osc.frequency.setValueAtTime(1046, ctx.currentTime);
-        gain.gain.setValueAtTime(appVolume * 0.6, ctx.currentTime);
-        osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.7);
     }
     async function startNativeForegroundService() {
         try {
@@ -374,13 +379,47 @@
                         id: 'ceas_vorbitor_channel',
                         name: 'Ceas Vorbitor Fundal',
                         description: 'Mentine ceasul activ in fundal',
-                        importance: 3
+                        importance: 2
                     });
                 }
+                lastNotifTitle = 'Ceas Vorbitor activ';
+                lastNotifBody = liveNextClockText;
                 await fg.startForegroundService({
                     id: 1001,
-                    title: 'Ceas Vorbitor activ',
-                    body: 'Activ în fundal. Apasă OFF în aplicație pentru oprire.',
+                    title: lastNotifTitle,
+                    body: lastNotifBody,
+                    smallIcon: 'ic_stat_icon_config_sample',
+                    notificationChannelId: 'ceas_vorbitor_channel',
+                    serviceType: 2
+                });
+            }
+        } catch (e) {}
+    }
+
+    async function updateLiveLockScreenNotification() {
+        if (!isRunning) return;
+        try {
+            const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
+            if (!fg) return;
+            const title = liveExerciseText ? liveExerciseText : ('⏰ ' + liveNextClockText);
+            const body = liveExerciseText ? ('⏰ ' + liveNextClockText) : ('Exercițiu pregătit: ' + exDurationMinutes + ' min (Play pe căști)');
+            if (title === lastNotifTitle && body === lastNotifBody) return;
+            lastNotifTitle = title;
+            lastNotifBody = body;
+            if (fg.updateForegroundService) {
+                await fg.updateForegroundService({
+                    id: 1001,
+                    title: title,
+                    body: body,
+                    smallIcon: 'ic_stat_icon_config_sample',
+                    notificationChannelId: 'ceas_vorbitor_channel',
+                    serviceType: 2
+                });
+            } else {
+                await fg.startForegroundService({
+                    id: 1001,
+                    title: title,
+                    body: body,
                     smallIcon: 'ic_stat_icon_config_sample',
                     notificationChannelId: 'ceas_vorbitor_channel',
                     serviceType: 2
@@ -393,6 +432,7 @@
         try {
             const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
             if (fg) await fg.stopForegroundService();
+            lastNotifTitle = ""; lastNotifBody = "";
         } catch (e) {}
     }
 
@@ -468,9 +508,18 @@
     function manualInterval(val) { let num = parseInt(val, 10); intervalMinutes = isNaN(num) ? 60 : Math.min(60, Math.max(1, num)); startEpochMinute = Math.floor(Date.now() / 60000); lastTriggeredKey = ""; updateIntervalUI(); saveSettings(); }
     function updateCountdown(now) {
         const box = document.getElementById('countdown');
-        if (!isRunning) { box.textContent = "Ceas oprit (apasă ON pentru pornire)"; box.className = "countdown-box stopped"; return; }
+        if (!isRunning) {
+            box.textContent = "Ceas oprit (apasă ON pentru pornire)";
+            box.className = "countdown-box stopped";
+            liveNextClockText = "Ceas oprit";
+            return;
+        }
         box.className = "countdown-box";
-        if (!activeHours.includes(true)) { box.textContent = "Nicio oră activă selectată!"; return; }
+        if (!activeHours.includes(true)) {
+            box.textContent = "Nicio oră activă selectată!";
+            liveNextClockText = "Nicio oră activă selectată";
+            return;
+        }
         let nextTime = new Date(now.getTime()); nextTime.setMilliseconds(0); nextTime.setSeconds(0); nextTime.setMinutes(nextTime.getMinutes() + 1);
         for (let i = 0; i < 1445; i++) {
             const h = nextTime.getHours(), m = nextTime.getMinutes();
@@ -482,7 +531,9 @@
                 if (mins > 0 || hrs > 0) parts.push(mins + "m");
                 parts.push(secs + "s");
                 const targetStr = String(h).padStart(2, '0') + ":" + String(m).padStart(2, '0');
-                box.textContent = "Următorul anunț (" + targetStr + ") în: " + parts.join(' ');
+                const msg = "Următorul anunț (" + targetStr + ") în: " + parts.join(' ');
+                box.textContent = msg;
+                liveNextClockText = msg;
                 return;
             }
             nextTime.setMinutes(nextTime.getMinutes() + 1);
@@ -503,7 +554,7 @@
     function saveSettings() {
         const checkedRadio = document.querySelector('input[name="mode"]:checked');
         const mode = checkedRadio ? checkedRadio.value : 'full';
-        localStorage.setItem('ceas_settings_fg11', JSON.stringify({
+        localStorage.setItem('ceas_settings_fg12', JSON.stringify({
             mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100),
             batAlertEnabled, batTargetPercent, isRunning, startEpochMinute,
             exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled, exUseCustomSound
@@ -528,7 +579,7 @@
         }
     }
     function loadSettings() {
-        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg11'));
+        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg12'));
         let shouldAutoStart = false;
         if (saved) {
             activeHours = saved.activeHours || activeHours;
@@ -607,6 +658,7 @@
         document.getElementById('clock').textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         updateCountdown(now);
         checkExerciseTimer();
+        updateLiveLockScreenNotification();
         const currentKey = h + ':' + m;
         if (isRunning && s <= 5 && isMinuteMatched(now) && lastTriggeredKey !== currentKey) {
             lastTriggeredKey = currentKey; triggerAlert(false);

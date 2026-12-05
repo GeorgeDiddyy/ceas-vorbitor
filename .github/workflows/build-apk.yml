@@ -27,6 +27,7 @@ jobs:
           npx cap init "Ceas Vorbitor" "com.ceas.vorbitor" --web-dir=www
           npx cap add android
           sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/<\/application>/    <service android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService" android:foregroundServiceType="mediaPlayback" \/>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
           npx cap sync android
           cd android
           chmod +x gradlew

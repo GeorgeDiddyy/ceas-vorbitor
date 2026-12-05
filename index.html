@@ -1,5 +1,167 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ceas Vorbitor</title>
+    <style>
+        :root { --bg: #121212; --card: #1e1e1e; --text: #ffffff; --accent: #00e676; --off: #ff5252; --warn: #ffb74d; }
+        body { font-family: -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        .container { width: 100%; max-width: 400px; }
+        .clock-display { font-size: 3.5rem; font-weight: bold; text-align: center; margin: 10px 0 5px 0; font-variant-numeric: tabular-nums; }
+        .countdown-box { text-align: center; background: #1a2a22; color: var(--accent); padding: 8px 12px; border-radius: 8px; font-size: 0.95rem; font-weight: bold; margin-bottom: 15px; border: 1px solid #2b4a3a; }
+        .countdown-box.stopped { background: #222; color: #888; border-color: #333; }
+        .power-btn { width: 100%; padding: 18px; font-size: 1.3rem; font-weight: bold; border: none; border-radius: 12px; cursor: pointer; margin-bottom: 20px; }
+        .power-btn.off { background: var(--off); color: white; }
+        .power-btn.on { background: var(--accent); color: #000; }
+        .card { background: var(--card); padding: 15px; border-radius: 12px; margin-bottom: 15px; }
+        .card h3 { margin-top: 0; margin-bottom: 12px; font-size: 1rem; color: #aaa; }
+        .counter-box { display: flex; align-items: center; justify-content: space-between; background: #2c2c2c; padding: 8px; border-radius: 10px; margin-bottom: 8px; }
+        .counter-btn { width: 50px; height: 50px; font-size: 1.8rem; font-weight: bold; background: #3d3d3d; color: var(--accent); border: none; border-radius: 8px; cursor: pointer; }
+        .counter-value { text-align: center; }
+        .minute-input { width: 75px; font-size: 1.6rem; font-weight: bold; text-align: center; background: #1e1e1e; color: white; border: 1px solid #555; border-radius: 6px; padding: 4px; }
+        .counter-value small { color: #aaa; font-size: 0.85rem; display: block; margin-top: 4px; }
+        .radio-group label { display: block; padding: 8px 0; font-size: 1.05rem; cursor: pointer; }
+        .custom-audio-box { background: #262626; padding: 10px; border-radius: 8px; margin-top: 6px; border: 1px dashed #555; }
+        .file-btn { display: inline-block; background: #3d3d3d; color: var(--accent); padding: 8px 12px; border-radius: 6px; font-size: 0.9rem; font-weight: bold; cursor: pointer; }
+        .file-name { display: block; font-size: 0.8rem; color: #bbb; margin-top: 6px; word-break: break-all; }
+        .volume-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid #333; }
+        .volume-header { display: flex; justify-content: space-between; font-size: 0.95rem; margin-bottom: 8px; }
+        .volume-slider { width: 100%; accent-color: var(--accent); height: 8px; cursor: pointer; }
+        .hours-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+        .small-action-btn { flex: 1; padding: 6px; background: #2c2c2c; color: #ccc; border: 1px solid #444; border-radius: 6px; font-size: 0.8rem; cursor: pointer; }
+        .hours-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+        .hour-btn { padding: 10px 0; background: #2c2c2c; border: 1px solid #444; color: #888; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        .hour-btn.active { background: var(--accent); color: #000; border-color: var(--accent); }
+        .bat-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .bat-toggle { padding: 6px 14px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; }
+        .bat-toggle.on { background: var(--accent); color: #000; }
+        .bat-toggle.off { background: #444; color: #ccc; }
+        .bat-status { font-size: 0.85rem; color: #aaa; margin-top: 8px; text-align: center; }
+        .loop-box { background: #262626; padding: 10px; border-radius: 8px; margin-top: 8px; }
+        .loop-row { display: flex; justify-content: space-between; align-items: center; font-size: 0.95rem; }
+        .rest-controls { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid #333; }
+        .rest-input { width: 65px; font-size: 1.2rem; font-weight: bold; text-align: center; background: #1e1e1e; color: var(--warn); border: 1px solid #555; border-radius: 6px; padding: 4px; }
+        .ex-display { text-align: center; font-size: 1.9rem; font-weight: bold; color: var(--accent); margin: 12px 0 8px 0; font-variant-numeric: tabular-nums; }
+        .ex-btn { width: 100%; padding: 14px; background: #2b4a3a; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; font-size: 1.05rem; font-weight: bold; cursor: pointer; }
+        .test-btn { width: 100%; padding: 14px; background: #333; color: white; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; }
+        .note { font-size: 0.8rem; color: #888; text-align: center; margin-top: 10px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="clock-display" id="clock">00:00:00</div>
+    <div class="countdown-box stopped" id="countdown">Ceas oprit</div>
+    <button id="powerBtn" class="power-btn off" onclick="togglePower()">OPRIT (Apasă pentru ON)</button>
+    <div class="card">
+        <h3>1. Din câte în câte minute să anunțe?</h3>
+        <div class="counter-box">
+            <button class="counter-btn" onclick="changeInterval(-1)">−</button>
+            <div class="counter-value">
+                <input type="number" id="intervalInput" class="minute-input" min="1" max="60" value="60" onchange="manualInterval(this.value)">
+                <small id="intervalHint">(La oră fixă)</small>
+            </div>
+            <button class="counter-btn" onclick="changeInterval(1)">+</button>
+        </div>
+    </div>
+    <div class="card">
+        <h3>2. Sunet și Volum aplicație</h3>
+        <div class="radio-group">
+            <label><input type="radio" name="mode" value="hour" onchange="toggleCustomBox(); saveSettings()"> Pronunță doar ora</label>
+            <label><input type="radio" name="mode" value="full" checked onchange="toggleCustomBox(); saveSettings()"> Pronunță ora și minutele</label>
+            <label><input type="radio" name="mode" value="beep" onchange="toggleCustomBox(); saveSettings()"> Doar sunet scurt (Beep)</label>
+            <label><input type="radio" name="mode" value="custom" onchange="toggleCustomBox(); saveSettings()"> Sunet personalizat (încarcă fișier)</label>
+        </div>
+        <div class="custom-audio-box" id="customAudioBox" style="display:none;">
+            <label class="file-btn">
+                📁 Alege fișier audio ceas (MP3/WAV)
+                <input type="file" id="audioFileInput" accept="audio/*" style="display:none;" onchange="handleAudioUpload(event)">
+            </label>
+            <span class="file-name" id="fileNameLabel">Niciun fișier selectat (max 3 MB)</span>
+        </div>
+        <div class="volume-box">
+            <div class="volume-header">
+                <span>🔊 Volum aplicație:</span>
+                <strong id="volumeLabel" style="color: var(--accent);">100%</strong>
+            </div>
+            <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="100" oninput="updateVolume(this.value)">
+        </div>
+    </div>
+    <div class="card">
+        <h3>3. Selectează orele active</h3>
+        <div class="hours-actions">
+            <button class="small-action-btn" onclick="setAllHours(true)">Bifează toate (24h)</button>
+            <button class="small-action-btn" onclick="setAllHours(false)">Debifează toate</button>
+        </div>
+        <div class="hours-grid" id="hoursGrid"></div>
+    </div>
+    <div class="card">
+        <div class="bat-header">
+            <h3 style="margin:0;">4. Alarmă încărcare (3x Beep)</h3>
+            <button id="batToggleBtn" class="bat-toggle off" onclick="toggleBatteryAlert()">OFF</button>
+        </div>
+        <div class="counter-box">
+            <button class="counter-btn" onclick="changeBatteryTarget(-5)">−</button>
+            <div class="counter-value">
+                <span id="batTargetDisplay" style="font-size:1.6rem; font-weight:bold;">95%</span>
+                <small>Prag încărcare (din 5 în 5%)</small>
+            </div>
+            <button class="counter-btn" onclick="changeBatteryTarget(5)">+</button>
+        </div>
+        <div class="bat-status" id="batStatusLabel">Baterie: se verifică...</div>
+    </div>
+    <div class="card">
+        <div class="bat-header">
+            <h3 style="margin:0;">5. Cronometru Exerciții</h3>
+            <button id="exToggleBtn" class="bat-toggle on" onclick="toggleExerciseMode()">ON</button>
+        </div>
+        <div class="counter-box">
+            <button class="counter-btn" onclick="changeExerciseMinutes(-1)">−</button>
+            <div class="counter-value">
+                <input type="number" id="exMinutesInput" class="minute-input" min="1" max="60" value="2" onchange="manualExerciseMinutes(this.value)">
+                <small>minute (Volum: Start / Stop)</small>
+            </div>
+            <button class="counter-btn" onclick="changeExerciseMinutes(1)">+</button>
+        </div>
+        <div class="loop-box">
+            <div class="loop-row">
+                <label style="cursor:pointer;"><input type="checkbox" id="exLoopCheck" onchange="toggleExLoop()"> Buclă (pauză):</label>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <button style="background:#3d3d3d;color:white;border:none;width:36px;height:36px;border-radius:6px;font-size:1.2rem;font-weight:bold;" onclick="stepRestTime(-1)">−</button>
+                    <span id="exRestLabel" style="font-weight:bold;color:var(--warn);min-width:55px;text-align:center;">30 sec</span>
+                    <button style="background:#3d3d3d;color:white;border:none;width:36px;height:36px;border-radius:6px;font-size:1.2rem;font-weight:bold;" onclick="stepRestTime(1)">+</button>
+                </div>
+            </div>
+            <div class="rest-controls">
+                <small style="color:#aaa;">Sau scrie minute pauză:</small>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <input type="number" id="exRestMinInput" class="rest-input" min="1" max="60" placeholder="min" onchange="manualRestMinutes(this.value)">
+                    <small style="color:#aaa;">min</small>
+                </div>
+            </div>
+            <div class="rest-controls">
+                <span>🗣️ Numărătoare vocală 3, 2, 1:</span>
+                <button id="exVoice321Btn" class="bat-toggle on" onclick="toggleVoice321()">ON</button>
+            </div>
+            <div class="rest-controls">
+                <label style="cursor:pointer;"><input type="checkbox" id="exCustomSoundCheck" onchange="toggleExCustomSound()"> Sunet personalizat (MP3/WAV):</label>
+            </div>
+            <div class="custom-audio-box" id="exCustomAudioBox" style="display:none;">
+                <label class="file-btn">
+                    📁 Alege sunet exercițiu
+                    <input type="file" id="exAudioFileInput" accept="audio/*" style="display:none;" onchange="handleExAudioUpload(event)">
+                </label>
+                <span class="file-name" id="exFileNameLabel">Niciun fișier selectat (max 3 MB)</span>
+            </div>
+        </div>
+        <div class="ex-display" id="exCountdownDisplay">Pregătit (02:00)</div>
+        <button class="ex-btn" id="exManualBtn" onclick="toggleExerciseTimer()">▶ Start Cronometru</button>
+    </div>
+    <button class="test-btn" onclick="triggerAlert(true)">🔊 Testează sunetul ceasului</button>
+    <p class="note">Serviciu nativ activ — funcționează și după închiderea din Recente.</p>
+</div>
 <script>
-    let isRunning = false, lastTriggeredKey = "", intervalMinutes = 60, appVolume = 1.0;
+    let isRunning = false, intervalMinutes = 60, appVolume = 1.0;
     let activeHours = Array.from({length: 24}, (_, i) => i >= 8 && i <= 22);
     let customAudioData = null, customAudioName = "", currentAudioPlayer = null;
     let startEpochMinute = 0, batAlertEnabled = true, batTargetPercent = 95, batAlreadyAlarmed = false, batteryRef = null;

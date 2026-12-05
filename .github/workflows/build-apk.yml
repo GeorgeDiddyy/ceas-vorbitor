@@ -23,9 +23,10 @@ jobs:
       - name: Build Android APK
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/text-to-speech@6 --legacy-peer-deps
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/text-to-speech@6 @capawesome-team/capacitor-android-foreground-service@6 --legacy-peer-deps
           npx cap init "Ceas Vorbitor" "com.ceas.vorbitor" --web-dir=www
           npx cap add android
+          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
           npx cap sync android
           cd android
           chmod +x gradlew

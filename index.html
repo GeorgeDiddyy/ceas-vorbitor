@@ -108,14 +108,14 @@
     </div>
     <div class="card">
         <div class="bat-header">
-            <h3 style="margin:0;">5. Cronometru Exerciții (Ecran stins)</h3>
+            <h3 style="margin:0;">5. Cronometru Exerciții (Buton Volum)</h3>
             <button id="exToggleBtn" class="bat-toggle on" onclick="toggleExerciseMode()">ON</button>
         </div>
         <div class="counter-box">
             <button class="counter-btn" onclick="changeExerciseMinutes(-1)">−</button>
             <div class="counter-value">
                 <input type="number" id="exMinutesInput" class="minute-input" min="1" max="60" value="2" onchange="manualExerciseMinutes(this.value)">
-                <small>minute pe serie (start: Căști / Ecran blocat)</small>
+                <small>minute pe serie (start cu Volum +/-)</small>
             </div>
             <button class="counter-btn" onclick="changeExerciseMinutes(1)">+</button>
         </div>
@@ -123,70 +123,24 @@
         <button class="ex-btn" id="exManualBtn" onclick="toggleExerciseTimer()">▶ Start / Stop Cronometru</button>
     </div>
     <button class="test-btn" onclick="triggerAlert(true)">🔊 Testează sunetul acum</button>
-    <p class="note">Cu ecranul stins: apasă butonul de pe căști (Play/Pauză) sau butonul Play din widget-ul de pe ecranul blocat.</p>
+    <p class="note">Apasă butonul fizic de Volum (+ sau -) pentru a porni/opri cronometrul de exerciții.</p>
 </div>
 <script>
     let isRunning = false, timerId = null, lastTriggeredKey = "", intervalMinutes = 60, appVolume = 1.0;
     let activeHours = Array.from({length: 24}, (_, i) => i >= 8 && i <= 22);
-    let silentAudioEl = null, customAudioData = null, customAudioName = "", currentAudioPlayer = null;
+    let silentCtx = null, silentOsc = null, customAudioData = null, customAudioName = "", currentAudioPlayer = null;
     let startEpochMinute = 0, batAlertEnabled = true, batTargetPercent = 95, batAlreadyAlarmed = false, batteryRef = null;
     let exModeEnabled = true, exDurationMinutes = 2, exEndTime = 0, exActive = false, lastTriggerDebounce = 0;
 
-    // Genereaza un WAV silentios real de 1 secunda pentru sesiunea Media oficiala Android
-    function createSilentWavUrl() {
-        const header = new Uint8Array([
-            82,73,70,70, 44,0,0,0, 87,65,86,69, 102,109,116,32, 16,0,0,0, 1,0, 1,0,
-            68,172,0,0, 136,88,1,0, 2,0, 16,0, 100,97,116,97, 8,0,0,0, 0,0,0,0,0,0,0,0
-        ]);
-        const blob = new Blob([header], { type: 'audio/wav' });
-        return URL.createObjectURL(blob);
-    }
-
-    function startBackgroundKeepAlive() {
-        try {
-            if (!silentAudioEl) {
-                silentAudioEl = new Audio(createSilentWavUrl());
-                silentAudioEl.loop = true;
-                silentAudioEl.volume = 0.01;
-            }
-            silentAudioEl.play().then(() => {
-                setupLockScreenMediaControls();
-            }).catch(() => {});
-        } catch (e) {}
-    }
-
-    function stopBackgroundKeepAlive() {
-        try {
-            if (silentAudioEl) { silentAudioEl.pause(); }
-            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
-        } catch (e) {}
-    }
-
-    function setupLockScreenMediaControls() {
-        if (!('mediaSession' in navigator)) return;
-        navigator.mediaSession.metadata = new MediaMetadata({
-            title: exActive ? '⏱️ Cronometru Exercițiu Activ' : 'Ceas Vorbitor & Cronometru',
-            artist: 'Apasă Play/Pauză pentru Start/Stop (' + exDurationMinutes + ' min)',
-            album: 'Ceas Vorbitor'
-        });
-        navigator.mediaSession.playbackState = 'playing';
-
-        const handleRemotePress = () => {
-            const now = Date.now();
-            if (now - lastTriggerDebounce < 800) return;
-            lastTriggerDebounce = now;
-            if (isRunning && exModeEnabled) {
-                toggleExerciseTimer();
-                if (silentAudioEl && silentAudioEl.paused) silentAudioEl.play().catch(() => {});
-                navigator.mediaSession.playbackState = 'playing';
-            }
-        };
-
-        navigator.mediaSession.setActionHandler('play', handleRemotePress);
-        navigator.mediaSession.setActionHandler('pause', handleRemotePress);
-        navigator.mediaSession.setActionHandler('nexttrack', handleRemotePress);
-        navigator.mediaSession.setActionHandler('previoustrack', handleRemotePress);
-    }
+    // Functie apelata direct de Java (MainActivity) la apasarea butonului fizic de Volum
+    window.onHardwareVolumePress = function() {
+        const now = Date.now();
+        if (now - lastTriggerDebounce < 600) return;
+        lastTriggerDebounce = now;
+        if (exModeEnabled) {
+            toggleExerciseTimer();
+        }
+    };
 
     function toggleExerciseMode() {
         exModeEnabled = !exModeEnabled;
@@ -195,12 +149,12 @@
     }
     function changeExerciseMinutes(d) {
         exDurationMinutes = Math.min(60, Math.max(1, exDurationMinutes + d));
-        updateExerciseUI(); saveSettings(); setupLockScreenMediaControls();
+        updateExerciseUI(); saveSettings();
     }
     function manualExerciseMinutes(val) {
         let num = parseInt(val, 10);
         exDurationMinutes = isNaN(num) ? 2 : Math.min(60, Math.max(1, num));
-        updateExerciseUI(); saveSettings(); setupLockScreenMediaControls();
+        updateExerciseUI(); saveSettings();
     }
     function updateExerciseUI() {
         const btn = document.getElementById('exToggleBtn');
@@ -213,7 +167,6 @@
         } else {
             document.getElementById('exManualBtn').textContent = '⏹ Oprește Cronometrul';
         }
-        setupLockScreenMediaControls();
     }
     function toggleExerciseTimer() {
         if (!exModeEnabled) return;
@@ -261,7 +214,7 @@
                 await fg.startForegroundService({
                     id: 1001,
                     title: 'Ceas Vorbitor activ',
-                    body: 'Activ în fundal. Folosește Play/Pauză pe ecranul blocat pentru cronometru.',
+                    body: 'Activ în fundal. Apasă OFF în aplicație pentru oprire.',
                     smallIcon: 'ic_stat_icon_config_sample',
                     notificationChannelId: 'ceas_vorbitor_channel',
                     serviceType: 2
@@ -319,6 +272,17 @@
         currentAudioPlayer = new Audio(customAudioData); currentAudioPlayer.volume = appVolume; currentAudioPlayer.play().catch(() => {});
     }
     function updateVolume(val) { const num = parseInt(val, 10); appVolume = num / 100; document.getElementById('volumeLabel').textContent = num + '%'; saveSettings(); }
+    function startBackgroundKeepAlive() {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            silentCtx = new AudioCtx(); silentOsc = silentCtx.createOscillator();
+            const gain = silentCtx.createGain(); gain.gain.setValueAtTime(0.0001, silentCtx.currentTime);
+            silentOsc.connect(gain); gain.connect(silentCtx.destination); silentOsc.start();
+        } catch (e) {}
+    }
+    function stopBackgroundKeepAlive() {
+        try { if (silentOsc) { silentOsc.stop(); silentOsc.disconnect(); silentOsc = null; } if (silentCtx) { silentCtx.close(); silentCtx = null; } } catch (e) {}
+    }
     function isMinuteMatched(d) {
         const m = d.getMinutes();
         if (intervalMinutes === 60) return m === 0;
@@ -372,7 +336,7 @@
     function saveSettings() {
         const checkedRadio = document.querySelector('input[name="mode"]:checked');
         const mode = checkedRadio ? checkedRadio.value : 'full';
-        localStorage.setItem('ceas_settings_fg5', JSON.stringify({
+        localStorage.setItem('ceas_settings_fg6', JSON.stringify({
             mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100),
             batAlertEnabled, batTargetPercent, isRunning, startEpochMinute,
             exModeEnabled, exDurationMinutes
@@ -397,7 +361,7 @@
         }
     }
     function loadSettings() {
-        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg5'));
+        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg6'));
         let shouldAutoStart = false;
         if (saved) {
             activeHours = saved.activeHours || activeHours;

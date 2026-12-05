@@ -26,37 +26,32 @@ jobs:
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/text-to-speech@6 @capawesome-team/capacitor-android-foreground-service@6 --legacy-peer-deps
           npx cap init "Ceas Vorbitor" "com.ceas.vorbitor" --web-dir=www
           npx cap add android
-          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
           sed -i 's/<\/application>/    <service android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService" android:foregroundServiceType="mediaPlayback" \/>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
           cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/MainActivity.java
           package com.ceas.vorbitor;
-          import android.app.Notification;
-          import android.app.NotificationChannel;
-          import android.app.NotificationManager;
-          import android.app.PendingIntent;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.media.AudioAttributes;
-          import android.media.AudioFormat;
-          import android.media.AudioManager;
-          import android.media.AudioTrack;
-          import android.media.MediaMetadata;
-          import android.media.session.MediaSession;
-          import android.media.session.PlaybackState;
-          import android.os.Build;
-          import android.os.Bundle;
+          import android.app.*;
+          import android.content.*;
+          import android.media.*;
+          import android.media.session.*;
+          import android.os.*;
+          import android.speech.tts.TextToSpeech;
           import android.view.KeyEvent;
           import android.webkit.JavascriptInterface;
           import com.getcapacitor.BridgeActivity;
+          import java.util.Locale;
 
           public class MainActivity extends BridgeActivity {
               private MediaSession mediaSession;
               private AudioTrack silentTrack;
               private Thread audioThread;
               private volatile boolean keepAudioRunning = false;
+              private PowerManager.WakeLock wakeLock;
+              private TextToSpeech nativeTts;
+              private Handler nativeClockHandler = new Handler(Looper.getMainLooper());
+              private Runnable nativeClockRunnable;
               private static final String CHANNEL_ID = "ceas_vorbitor_lock_v2";
               private static final int NOTIF_ID = 2026;
-
               private void sendCommandToWeb(String cmd) {
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().post(() -> {
@@ -65,13 +60,18 @@ jobs:
                   }
               }
 
-              private void updatePlaybackState(boolean playing) {
-                  if (mediaSession == null) return;
-                  PlaybackState state = new PlaybackState.Builder()
-                          .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-                          .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, 0, 1.0f)
-                          .build();
-                  mediaSession.setPlaybackState(state);
+              private void startNativeTick() {
+                  if (nativeClockRunnable != null) return;
+                  nativeClockRunnable = new Runnable() {
+                      @Override
+                      public void run() {
+                          if (bridge != null && bridge.getWebView() != null) {
+                              bridge.getWebView().evaluateJavascript("if(window.updateClock) window.updateClock();", null);
+                          }
+                          nativeClockHandler.postDelayed(this, 1000);
+                      }
+                  };
+                  nativeClockHandler.postDelayed(nativeClockRunnable, 1000);
               }
 
               private void startSilentAudioStream() {
@@ -82,66 +82,73 @@ jobs:
                           int sampleRate = 8000;
                           int bufSize = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
                           silentTrack = new AudioTrack(
-                              new AudioAttributes.Builder()
-                                  .setUsage(AudioAttributes.USAGE_MEDIA)
-                                  .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                  .build(),
-                              new AudioFormat.Builder()
-                                  .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                  .setSampleRate(sampleRate)
-                                  .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                                  .build(),
-                              bufSize, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE
-                          );
+                              new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+                              new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+                              bufSize, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
                           short[] silence = new short[bufSize / 2];
                           silentTrack.play();
-                          while (keepAudioRunning) {
-                              silentTrack.write(silence, 0, silence.length);
-                          }
-                          silentTrack.stop();
-                          silentTrack.release();
+                          while (keepAudioRunning) silentTrack.write(silence, 0, silence.length);
+                          silentTrack.stop(); silentTrack.release();
                       } catch (Exception ignored) {}
                   });
                   audioThread.start();
               }
+
               private void createSilentChannel() {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                       if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
                           NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Status Ceas & Exerciții", NotificationManager.IMPORTANCE_DEFAULT);
-                          ch.setSound(null, null);
-                          ch.enableVibration(false);
-                          ch.setShowBadge(false);
+                          ch.setSound(null, null); ch.enableVibration(false); ch.setShowBadge(false);
                           ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                           nm.createNotificationChannel(ch);
                       }
                   }
               }
-
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   createSilentChannel();
 
+                  PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                  if (pm != null) {
+                      wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CeasVorbitor::BgWakeLock");
+                      wakeLock.acquire();
+                  }
+
+                  nativeTts = new TextToSpeech(this, status -> {
+                      if (status == TextToSpeech.SUCCESS) {
+                          nativeTts.setLanguage(new Locale("ro", "RO"));
+                          nativeTts.setSpeechRate(0.95f);
+                      }
+                  });
+
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().addJavascriptInterface(new Object() {
+                          @JavascriptInterface
+                          public void speakNative(String text, float vol) {
+                              try {
+                                  if (nativeTts != null) {
+                                      Bundle params = new Bundle();
+                                      params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol);
+                                      nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "ceas_tts");
+                                  }
+                              } catch (Exception ignored) {}
+                          }
+
                           @JavascriptInterface
                           public void updateSilentNotif(String title, String body) {
                               try {
                                   NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                                   if (nm == null) return;
-                                  Intent intent = new Intent(MainActivity.this, MainActivity.class);
-                                  PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+                                  PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, new Intent(MainActivity.this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
                                   Notification.Builder builder = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                                       ? new Notification.Builder(MainActivity.this, CHANNEL_ID)
                                       : new Notification.Builder(MainActivity.this);
-                                  builder.setContentTitle(title)
-                                         .setContentText(body)
+                                  builder.setContentTitle(title).setContentText(body)
                                          .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                                         .setOngoing(true)
-                                         .setOnlyAlertOnce(true)
-                                         .setVisibility(Notification.VISIBILITY_PUBLIC)
-                                         .setContentIntent(pi);
+                                         .setOngoing(true).setOnlyAlertOnce(true)
+                                         .setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(pi);
                                   nm.notify(NOTIF_ID, builder.build());
                               } catch (Exception ignored) {}
                           }
@@ -157,33 +164,16 @@ jobs:
                   }
 
                   mediaSession = new MediaSession(this, "CeasVorbitorMedia");
-                  MediaMetadata meta = new MediaMetadata.Builder()
+                  mediaSession.setMetadata(new MediaMetadata.Builder()
                           .putString(MediaMetadata.METADATA_KEY_TITLE, "Cronometru Exerciții")
                           .putString(MediaMetadata.METADATA_KEY_ARTIST, "Play: Start/Stop | Next/Prev: 1-5 min")
-                          .build();
-                  mediaSession.setMetadata(meta);
-
+                          .build());
                   mediaSession.setCallback(new MediaSession.Callback() {
-                      @Override
-                      public void onPlay() {
-                          updatePlaybackState(true);
-                          sendCommandToWeb("toggle");
-                      }
-                      @Override
-                      public void onPause() {
-                          updatePlaybackState(false);
-                          sendCommandToWeb("toggle");
-                      }
-                      @Override
-                      public void onSkipToNext() {
-                          sendCommandToWeb("next");
-                      }
-                      @Override
-                      public void onSkipToPrevious() {
-                          sendCommandToWeb("prev");
-                      }
-                      @Override
-                      public boolean onMediaButtonEvent(Intent mediaButtonIntent) {
+                      @Override public void onPlay() { sendCommandToWeb("toggle"); }
+                      @Override public void onPause() { sendCommandToWeb("toggle"); }
+                      @Override public void onSkipToNext() { sendCommandToWeb("next"); }
+                      @Override public void onSkipToPrevious() { sendCommandToWeb("prev"); }
+                      @Override public boolean onMediaButtonEvent(Intent mediaButtonIntent) {
                           KeyEvent ke = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
                           if (ke != null && ke.getAction() == KeyEvent.ACTION_DOWN && ke.getRepeatCount() == 0) {
                               int code = ke.getKeyCode();
@@ -196,19 +186,19 @@ jobs:
                           return super.onMediaButtonEvent(mediaButtonIntent);
                       }
                   });
-
-                  updatePlaybackState(true);
+                  mediaSession.setPlaybackState(new PlaybackState.Builder()
+                          .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                          .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
                   mediaSession.setActive(true);
                   startSilentAudioStream();
+                  startNativeTick();
               }
 
               @Override
               public boolean dispatchKeyEvent(KeyEvent event) {
                   int keyCode = event.getKeyCode();
                   if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                      if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                          sendCommandToWeb("toggle");
-                      }
+                      if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) sendCommandToWeb("toggle");
                       return true;
                   }
                   return super.dispatchKeyEvent(event);
@@ -217,10 +207,10 @@ jobs:
               @Override
               public void onDestroy() {
                   keepAudioRunning = false;
-                  if (mediaSession != null) {
-                      mediaSession.setActive(false);
-                      mediaSession.release();
-                  }
+                  if (nativeClockRunnable != null) nativeClockHandler.removeCallbacks(nativeClockRunnable);
+                  if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+                  if (nativeTts != null) { nativeTts.stop(); nativeTts.shutdown(); }
+                  if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
                   super.onDestroy();
               }
           }

@@ -48,10 +48,10 @@ jobs:
               private Thread audioThread;
               private volatile boolean keepAudioRunning = false;
 
-              private void triggerWebRemote() {
+              private void sendCommandToWeb(String cmd) {
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().post(() -> {
-                          this.bridge.getWebView().evaluateJavascript("if(window.onHardwareVolumePress) window.onHardwareVolumePress();", null);
+                          this.bridge.getWebView().evaluateJavascript("if(window.onHeadsetCommand) window.onHeadsetCommand('" + cmd + "');", null);
                       });
                   }
               }
@@ -102,7 +102,7 @@ jobs:
                   mediaSession = new MediaSession(this, "CeasVorbitorMedia");
                   MediaMetadata meta = new MediaMetadata.Builder()
                           .putString(MediaMetadata.METADATA_KEY_TITLE, "Cronometru Exerciții")
-                          .putString(MediaMetadata.METADATA_KEY_ARTIST, "Apasă Play/Pauză pentru Start/Stop")
+                          .putString(MediaMetadata.METADATA_KEY_ARTIST, "Play: Start/Stop | Next/Prev: 1-5 min")
                           .build();
                   mediaSession.setMetadata(meta);
 
@@ -110,27 +110,31 @@ jobs:
                       @Override
                       public void onPlay() {
                           updatePlaybackState(true);
-                          triggerWebRemote();
+                          sendCommandToWeb("toggle");
                       }
                       @Override
                       public void onPause() {
                           updatePlaybackState(false);
-                          triggerWebRemote();
+                          sendCommandToWeb("toggle");
                       }
                       @Override
                       public void onSkipToNext() {
-                          triggerWebRemote();
+                          sendCommandToWeb("next");
                       }
                       @Override
                       public void onSkipToPrevious() {
-                          triggerWebRemote();
+                          sendCommandToWeb("prev");
                       }
                       @Override
                       public boolean onMediaButtonEvent(Intent mediaButtonIntent) {
                           KeyEvent ke = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
                           if (ke != null && ke.getAction() == KeyEvent.ACTION_DOWN && ke.getRepeatCount() == 0) {
-                              triggerWebRemote();
-                              return true;
+                              int code = ke.getKeyCode();
+                              if (code == KeyEvent.KEYCODE_MEDIA_NEXT) { sendCommandToWeb("next"); return true; }
+                              if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { sendCommandToWeb("prev"); return true; }
+                              if (code == KeyEvent.KEYCODE_MEDIA_PLAY || code == KeyEvent.KEYCODE_MEDIA_PAUSE || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_HEADSETHOOK) {
+                                  sendCommandToWeb("toggle"); return true;
+                              }
                           }
                           return super.onMediaButtonEvent(mediaButtonIntent);
                       }
@@ -146,7 +150,7 @@ jobs:
                   int keyCode = event.getKeyCode();
                   if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
                       if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                          triggerWebRemote();
+                          sendCommandToWeb("toggle");
                       }
                       return true;
                   }

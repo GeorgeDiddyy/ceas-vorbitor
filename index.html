@@ -170,10 +170,9 @@
     let exUseCustomSound = false, exCustomAudioData = null, exCustomAudioName = "", exAudioPlayer = null;
     let exEndTime = 0, exPhase = 'idle', exSetCount = 0, lastTriggerDebounce = 0, lastSpoken321 = -1;
 
-    // Textele live pentru notificarea din bara de sus / lock screen
     let liveNextClockText = "Ceas activ";
     let liveExerciseText = "";
-    let lastNotifTitle = "", lastNotifBody = "";
+    let lastNotifTitle = "", lastNotifBody = "", lastNotifUpdateMs = 0;
 
     async function speakShortInfo(txt) {
         if (appVolume <= 0) return;
@@ -317,6 +316,7 @@
             playBeep();
             updateExerciseUI();
             checkExerciseTimer();
+            updateLiveLockScreenNotification();
         }
     }
     function stopExerciseTimer(withBeep = true) {
@@ -324,6 +324,7 @@
         if (exAudioPlayer) exAudioPlayer.pause();
         if (withBeep) playBeep();
         updateExerciseUI();
+        updateLiveLockScreenNotification();
     }
     function checkExerciseTimer() {
         if (exPhase === 'idle') {
@@ -360,9 +361,8 @@
         const timeStr = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         if (exPhase === 'work') {
             disp.style.color = 'var(--accent)';
-            const label = (exLoopEnabled ? '💪 Seria ' + exSetCount + ': ' : '💪 Exercițiu: ') + timeStr + ' rămase';
             disp.textContent = (exLoopEnabled ? '💪 Seria ' + exSetCount + ': ' : '💪 ') + timeStr;
-            liveExerciseText = label;
+            liveExerciseText = (exLoopEnabled ? '💪 Seria ' + exSetCount + ': ' : '💪 Exercițiu: ') + timeStr + ' rămase';
         } else {
             disp.style.color = 'var(--warn)';
             disp.textContent = '😮‍💨 Pauză: ' + timeStr;
@@ -376,20 +376,20 @@
                 if (fg.requestPermissions) await fg.requestPermissions();
                 if (fg.createNotificationChannel) {
                     await fg.createNotificationChannel({
-                        id: 'ceas_vorbitor_channel',
-                        name: 'Ceas Vorbitor Fundal',
-                        description: 'Mentine ceasul activ in fundal',
-                        importance: 2
+                        id: 'ceas_vorbitor_live_v2',
+                        name: 'Ceas Vorbitor Live',
+                        description: 'Afiseaza timpul ramas pe ecranul de blocare',
+                        importance: 4
                     });
                 }
-                lastNotifTitle = 'Ceas Vorbitor activ';
-                lastNotifBody = liveNextClockText;
+                lastNotifTitle = liveExerciseText ? liveExerciseText : ('⏰ ' + liveNextClockText);
+                lastNotifBody = liveExerciseText ? ('⏰ ' + liveNextClockText) : ('Exercițiu pregătit: ' + exDurationMinutes + ' min');
                 await fg.startForegroundService({
-                    id: 1001,
+                    id: 1002,
                     title: lastNotifTitle,
                     body: lastNotifBody,
                     smallIcon: 'ic_stat_icon_config_sample',
-                    notificationChannelId: 'ceas_vorbitor_channel',
+                    notificationChannelId: 'ceas_vorbitor_live_v2',
                     serviceType: 2
                 });
             }
@@ -398,33 +398,29 @@
 
     async function updateLiveLockScreenNotification() {
         if (!isRunning) return;
+        const nowMs = Date.now();
+        const minGap = liveExerciseText ? 2000 : 5000;
+        if (nowMs - lastNotifUpdateMs < minGap) return;
+
         try {
             const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
             if (!fg) return;
             const title = liveExerciseText ? liveExerciseText : ('⏰ ' + liveNextClockText);
-            const body = liveExerciseText ? ('⏰ ' + liveNextClockText) : ('Exercițiu pregătit: ' + exDurationMinutes + ' min (Play pe căști)');
+            const body = liveExerciseText ? ('⏰ ' + liveNextClockText) : ('Exercițiu pregătit: ' + exDurationMinutes + ' min');
             if (title === lastNotifTitle && body === lastNotifBody) return;
+
+            lastNotifUpdateMs = nowMs;
             lastNotifTitle = title;
             lastNotifBody = body;
-            if (fg.updateForegroundService) {
-                await fg.updateForegroundService({
-                    id: 1001,
-                    title: title,
-                    body: body,
-                    smallIcon: 'ic_stat_icon_config_sample',
-                    notificationChannelId: 'ceas_vorbitor_channel',
-                    serviceType: 2
-                });
-            } else {
-                await fg.startForegroundService({
-                    id: 1001,
-                    title: title,
-                    body: body,
-                    smallIcon: 'ic_stat_icon_config_sample',
-                    notificationChannelId: 'ceas_vorbitor_channel',
-                    serviceType: 2
-                });
-            }
+
+            await fg.startForegroundService({
+                id: 1002,
+                title: title,
+                body: body,
+                smallIcon: 'ic_stat_icon_config_sample',
+                notificationChannelId: 'ceas_vorbitor_live_v2',
+                serviceType: 2
+            });
         } catch (e) {}
     }
 
@@ -554,7 +550,7 @@
     function saveSettings() {
         const checkedRadio = document.querySelector('input[name="mode"]:checked');
         const mode = checkedRadio ? checkedRadio.value : 'full';
-        localStorage.setItem('ceas_settings_fg12', JSON.stringify({
+        localStorage.setItem('ceas_settings_fg13', JSON.stringify({
             mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100),
             batAlertEnabled, batTargetPercent, isRunning, startEpochMinute,
             exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled, exUseCustomSound
@@ -566,6 +562,7 @@
         if (isRunning) {
             if (!startEpochMinute) startEpochMinute = Math.floor(Date.now() / 60000);
             btn.textContent = 'PORNIT (Apasă pentru OFF)'; btn.className = 'power-btn on';
+            updateCountdown(new Date());
             await startNativeForegroundService();
             startBackgroundKeepAlive(); updateClock();
             if (!timerId) timerId = setInterval(updateClock, 1000);
@@ -579,7 +576,7 @@
         }
     }
     function loadSettings() {
-        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg12'));
+        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg13'));
         let shouldAutoStart = false;
         if (saved) {
             activeHours = saved.activeHours || activeHours;

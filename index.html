@@ -105,13 +105,35 @@
         <div class="bat-status" id="batStatusLabel">Baterie: se verifică...</div>
     </div>
     <button class="test-btn" onclick="triggerAlert(true)">🔊 Testează sunetul acum</button>
-    <p class="note">Când este OPRIT, consumă 0% baterie. Când este PORNIT, menține un canal audio activ pentru fundal.</p>
+    <p class="note">Când este OPRIT, serviciul se închide și consumă 0% baterie.</p>
 </div>
 <script>
     let isRunning = false, timerId = null, lastTriggeredKey = "", intervalMinutes = 60, appVolume = 1.0;
     let activeHours = Array.from({length: 24}, (_, i) => i >= 8 && i <= 22);
     let silentCtx = null, silentOsc = null, customAudioData = null, customAudioName = "", currentAudioPlayer = null;
     let startEpochMinute = 0, batAlertEnabled = true, batTargetPercent = 95, batAlreadyAlarmed = false, batteryRef = null;
+
+    async function startNativeForegroundService() {
+        try {
+            const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
+            if (fg) {
+                if (fg.requestPermissions) await fg.requestPermissions();
+                await fg.startForegroundService({
+                    id: 1001,
+                    title: 'Ceas Vorbitor activ',
+                    body: 'Anunță ora în fundal. Apasă OFF în aplicație pentru oprire.',
+                    smallIcon: 'ic_launcher'
+                });
+            }
+        } catch (e) {}
+    }
+
+    async function stopNativeForegroundService() {
+        try {
+            const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
+            if (fg) await fg.stopForegroundService();
+        } catch (e) {}
+    }
 
     function toggleBatteryAlert() { batAlertEnabled = !batAlertEnabled; batAlreadyAlarmed = false; updateBatteryUI(); saveSettings(); checkBatteryStatus(); }
     function changeBatteryTarget(d) { batTargetPercent = Math.min(100, Math.max(50, batTargetPercent + d)); batAlreadyAlarmed = false; updateBatteryUI(); saveSettings(); checkBatteryStatus(); }
@@ -219,10 +241,10 @@
     }
     function saveSettings() {
         const mode = document.querySelector('input[name="mode"]:checked').value;
-        localStorage.setItem('ceas_settings_native', JSON.stringify({ mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100), batAlertEnabled, batTargetPercent }));
+        localStorage.setItem('ceas_settings_fg', JSON.stringify({ mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100), batAlertEnabled, batTargetPercent }));
     }
     function loadSettings() {
-        const saved = JSON.parse(localStorage.getItem('ceas_settings_native'));
+        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg'));
         if (saved) {
             activeHours = saved.activeHours || activeHours;
             intervalMinutes = saved.intervalMinutes || 60;
@@ -285,19 +307,22 @@
         document.getElementById('clock').textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         updateCountdown(now);
         const currentKey = h + ':' + m;
-        if (isRunning && s === 0 && isMinuteMatched(now) && lastTriggeredKey !== currentKey) {
+        if (isRunning && s <= 5 && isMinuteMatched(now) && lastTriggeredKey !== currentKey) {
             lastTriggeredKey = currentKey; triggerAlert(false);
         }
     }
-    function togglePower() {
+    async function togglePower() {
         isRunning = !isRunning;
         const btn = document.getElementById('powerBtn');
         if (isRunning) {
             startEpochMinute = Math.floor(Date.now() / 60000);
+            lastTriggeredKey = new Date().getHours() + ':' + new Date().getMinutes();
             btn.textContent = 'PORNIT (Apasă pentru OFF)'; btn.className = 'power-btn on';
+            await startNativeForegroundService();
             startBackgroundKeepAlive(); updateClock(); timerId = setInterval(updateClock, 1000);
         } else {
             btn.textContent = 'OPRIT (Apasă pentru ON)'; btn.className = 'power-btn off';
+            await stopNativeForegroundService();
             stopBackgroundKeepAlive(); clearInterval(timerId); timerId = null;
             if (currentAudioPlayer) currentAudioPlayer.pause();
             updateCountdown(new Date());

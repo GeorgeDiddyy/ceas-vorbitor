@@ -30,23 +30,66 @@ jobs:
           sed -i 's/<\/application>/    <service android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService" android:foregroundServiceType="mediaPlayback" \/>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
           cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/MainActivity.java
           package com.ceas.vorbitor;
+          import android.os.Bundle;
           import android.view.KeyEvent;
+          import android.support.v4.media.session.MediaSessionCompat;
+          import android.support.v4.media.session.PlaybackStateCompat;
+          import androidx.media.VolumeProviderCompat;
           import com.getcapacitor.BridgeActivity;
+
           public class MainActivity extends BridgeActivity {
+              private MediaSessionCompat mediaSession;
+
+              private void triggerWebVolume() {
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().post(() -> {
+                          this.bridge.getWebView().evaluateJavascript("if(window.onHardwareVolumePress) window.onHardwareVolumePress();", null);
+                      });
+                  }
+              }
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  mediaSession = new MediaSessionCompat(this, "CeasVorbitorMedia");
+                  mediaSession.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
+                  PlaybackStateCompat state = new PlaybackStateCompat.Builder()
+                          .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_PLAY_PAUSE)
+                          .setState(PlaybackStateCompat.STATE_PLAYING, 0, 1.0f)
+                          .build();
+                  mediaSession.setPlaybackState(state);
+
+                  VolumeProviderCompat volumeProvider = new VolumeProviderCompat(VolumeProviderCompat.VOLUME_CONTROL_RELATIVE, 100, 50) {
+                      @Override
+                      public void onAdjustVolume(int direction) {
+                          if (direction != 0) {
+                              triggerWebVolume();
+                          }
+                      }
+                  };
+                  mediaSession.setPlaybackToRemote(volumeProvider);
+                  mediaSession.setActive(true);
+              }
+
               @Override
               public boolean dispatchKeyEvent(KeyEvent event) {
                   int keyCode = event.getKeyCode();
                   if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
                       if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                          if (this.bridge != null && this.bridge.getWebView() != null) {
-                              this.bridge.getWebView().post(() -> {
-                                  this.bridge.getWebView().evaluateJavascript("if(window.onHardwareVolumePress) window.onHardwareVolumePress();", null);
-                              });
-                          }
+                          triggerWebVolume();
                       }
                       return true;
                   }
                   return super.dispatchKeyEvent(event);
+              }
+
+              @Override
+              public void onDestroy() {
+                  if (mediaSession != null) {
+                      mediaSession.setActive(false);
+                      mediaSession.release();
+                  }
+                  super.onDestroy();
               }
           }
           EOF
@@ -59,3 +102,4 @@ jobs:
         with:
           name: Ceas-Vorbitor-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          

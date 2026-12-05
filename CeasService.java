@@ -2,6 +2,7 @@ package com.ceas.vorbitor;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.ServiceInfo;
 import android.media.*;
 import android.media.session.*;
 import android.os.*;
@@ -36,8 +37,9 @@ public class CeasService extends Service {
     private Runnable ticker;
     private String lastTriggeredKey = "";
     private int lastSpoken321 = -1;
+    private long lastToggleMs = 0;
 
-    private static final String CHANNEL_ID = "ceas_live_chrono_v5";
+    private static final String CHANNEL_ID = "ceas_live_timer_v6";
     private static final int NOTIF_ID = 2026;
     public static final String ACT_START = "com.ceas.vorbitor.START";
     public static final String ACT_STOP = "com.ceas.vorbitor.STOP";
@@ -59,8 +61,8 @@ public class CeasService extends Service {
         if (volume <= 0f) return;
         try {
             ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_MUSIC, Math.round(volume * 100));
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 300);
-            handler.postDelayed(tg::release, 400);
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 280);
+            handler.postDelayed(tg::release, 350);
         } catch (Exception ignored) {}
     }
 
@@ -106,7 +108,7 @@ public class CeasService extends Service {
     private Notification buildLiveChronoNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Ceas & Cronometru Live", NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Cronometru & Ceas Live", NotificationManager.IMPORTANCE_DEFAULT);
             ch.setSound(null, null); ch.enableVibration(false); ch.setShowBadge(false);
             ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             nm.createNotificationChannel(ch);
@@ -114,35 +116,37 @@ public class CeasService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
 
+        long nowMs = System.currentTimeMillis();
         long nextAnnMs = getNextAnnouncementMillis();
-        String nextStr = isRunning ? "Nicio oră activă" : "Ceas vocal oprit";
-        if (nextAnnMs > 0) {
+        String nextStr = isRunning ? "Ceas activ" : "Ceas vocal oprit";
+        if (nextAnnMs > nowMs) {
             Calendar c = Calendar.getInstance(); c.setTimeInMillis(nextAnnMs);
-            nextStr = String.format(Locale.getDefault(), "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
+            long diff = (nextAnnMs - nowMs) / 1000L;
+            nextStr = String.format(Locale.getDefault(), "Anunț %02d:%02d (în %02d:%02d)", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), diff / 60, diff % 60);
         }
 
         b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
          .setOngoing(true).setOnlyAlertOnce(true)
          .setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(pi);
 
-        if (!"idle".equals(exPhase) && exEndTime > System.currentTimeMillis()) {
-            String label = "work".equals(exPhase) ? (exLoopEnabled ? "💪 Seria " + exSetCount + " • Rămase:" : "💪 Exercițiu • Rămase:") : "😮‍💨 Pauză • Rămase:";
-            b.setContentTitle(label)
-             .setContentText(isRunning ? ("Următorul anunț oră: " + nextStr) : "Cronometru exerciții activ")
-             .setWhen(exEndTime)
-             .setShowWhen(true)
-             .setUsesChronometer(true);
+        if (!"idle".equals(exPhase) && exEndTime > nowMs) {
+            long remSec = Math.max(0, (long) Math.ceil((exEndTime - nowMs) / 1000.0));
+            String mmss = String.format(Locale.getDefault(), "%02d:%02d", remSec / 60, remSec % 60);
+            String title = "work".equals(exPhase)
+                ? (exLoopEnabled ? "💪 Seria " + exSetCount + " • Rămas: " + mmss : "💪 Cronometru • Rămas: " + mmss)
+                : "😮‍💨 Pauză • Rămas: " + mmss;
+            b.setContentTitle(title)
+             .setContentText(nextStr + " • Volum: Stop")
+             .setWhen(exEndTime).setShowWhen(true).setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
-        } else if (isRunning && nextAnnMs > System.currentTimeMillis()) {
-            b.setContentTitle("⏰ Următorul anunț (" + nextStr + ") în:")
-             .setContentText("Exercițiu pregătit: " + exDurationMinutes + " min (Volum/Căști: Start)")
-             .setWhen(nextAnnMs)
-             .setShowWhen(true)
-             .setUsesChronometer(true);
+        } else if (isRunning && nextAnnMs > nowMs) {
+            b.setContentTitle("⏰ " + nextStr)
+             .setContentText("Cronometru pregătit: " + exDurationMinutes + " min (Volum: Start)")
+             .setWhen(nextAnnMs).setShowWhen(true).setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else {
             b.setContentTitle("⏱️ Cronometru pregătit: " + exDurationMinutes + " min")
-             .setContentText("Apasă Volum sau Play pe căști pentru Start")
+             .setContentText("Apasă pe Volum pentru Start / Stop")
              .setUsesChronometer(false);
         }
         return b.build();
@@ -154,17 +158,20 @@ public class CeasService extends Service {
     }
 
     public void toggleExercise() {
+        long now = System.currentTimeMillis();
+        if (now - lastToggleMs < 450) return;
+        lastToggleMs = now;
+
         if (!"idle".equals(exPhase)) {
             exPhase = "idle"; exEndTime = 0; exSetCount = 0; lastSpoken321 = -1;
             playBeepTone();
         } else {
             exPhase = "work"; exSetCount = 1; lastSpoken321 = -1;
-            exEndTime = System.currentTimeMillis() + Math.max(1, exDurationMinutes) * 60000L;
+            exEndTime = now + Math.max(1, exDurationMinutes) * 60000L;
             playBeepTone();
         }
         refreshNotifNow();
     }
-
     private void tickSecond() {
         long nowMs = System.currentTimeMillis();
         Calendar cal = Calendar.getInstance();
@@ -182,7 +189,6 @@ public class CeasService extends Service {
                     exPhase = "work"; exSetCount++; exEndTime = nowMs + Math.max(1, exDurationMinutes) * 60000L;
                     playTripleTone();
                 }
-                refreshNotifNow();
             } else {
                 int totalSec = (int) Math.ceil(remMs / 1000.0);
                 if (exVoice321Enabled && (totalSec == 3 || totalSec == 2 || totalSec == 1) && lastSpoken321 != totalSec) {
@@ -190,6 +196,9 @@ public class CeasService extends Service {
                     speakText(String.valueOf(totalSec), 1.05f);
                 }
             }
+            refreshNotifNow();
+        } else if (isRunning && (s % 5 == 0)) {
+            refreshNotifNow();
         }
 
         if (isRunning) {
@@ -211,6 +220,7 @@ public class CeasService extends Service {
             }
         }
     }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -247,33 +257,43 @@ public class CeasService extends Service {
                 return super.onMediaButtonEvent(i);
             }
         });
+        mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
+            @Override public void onAdjustVolume(int direction) {
+                if (direction != 0) handler.post(() -> toggleExercise());
+            }
+        });
         mediaSession.setPlaybackState(new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
         mediaSession.setActive(true);
-
-        keepAudio = true;
-        audioThread = new Thread(() -> {
-            try {
-                int sr = 8000, bs = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                silentTrack = new AudioTrack(
-                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
-                    new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(sr).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-                    bs, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
-                short[] silence = new short[bs / 2]; silentTrack.play();
-                while (keepAudio) silentTrack.write(silence, 0, silence.length);
-                silentTrack.stop(); silentTrack.release();
-            } catch (Exception ignored) {}
-        });
-        audioThread.start();
-
-        startForeground(NOTIF_ID, buildLiveChronoNotif());
-        ticker = new Runnable() { @Override public void run() { tickSecond(); handler.postDelayed(this, 1000); } };
-        handler.postDelayed(ticker, 1000);
     }
-
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (!keepAudio) {
+            keepAudio = true;
+            audioThread = new Thread(() -> {
+                try {
+                    int sr = 8000, bs = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                    silentTrack = new AudioTrack(
+                        new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+                        new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(sr).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+                        bs, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
+                    short[] silence = new short[bs / 2]; silentTrack.play();
+                    while (keepAudio) silentTrack.write(silence, 0, silence.length);
+                    silentTrack.stop(); silentTrack.release();
+                } catch (Exception ignored) {}
+            });
+            audioThread.start();
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, buildLiveChronoNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIF_ID, buildLiveChronoNotif());
+            }
+            ticker = new Runnable() { @Override public void run() { tickSecond(); handler.postDelayed(this, 1000); } };
+            handler.postDelayed(ticker, 1000);
+        }
+
         if (intent != null && intent.getAction() != null) {
             String act = intent.getAction();
             if (ACT_START.equals(act)) {
@@ -318,4 +338,4 @@ public class CeasService extends Service {
         if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
         super.onDestroy();
     }
-        }
+                                                     }

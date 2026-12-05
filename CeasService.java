@@ -37,11 +37,12 @@ public class CeasService extends Service {
     private String lastTriggeredKey = "";
     private int lastSpoken321 = -1;
 
-    private static final String CHANNEL_ID = "ceas_live_chrono_v4";
+    private static final String CHANNEL_ID = "ceas_live_chrono_v5";
     private static final int NOTIF_ID = 2026;
     public static final String ACT_START = "com.ceas.vorbitor.START";
     public static final String ACT_STOP = "com.ceas.vorbitor.STOP";
     public static final String ACT_EX_TOGGLE = "com.ceas.vorbitor.EX_TOGGLE";
+    public static final String ACT_REFRESH = "com.ceas.vorbitor.REFRESH";
     public static final String ACT_ALARM_WAKE = "com.ceas.vorbitor.ALARM_WAKE";
 
     private void speakText(String txt, float rate) {
@@ -77,6 +78,7 @@ public class CeasService extends Service {
     }
 
     private long getNextAnnouncementMillis() {
+        if (!isRunning) return 0;
         Calendar next = Calendar.getInstance();
         next.set(Calendar.MILLISECOND, 0); next.set(Calendar.SECOND, 0); next.add(Calendar.MINUTE, 1);
         for (int i = 0; i < 1445; i++) {
@@ -113,7 +115,7 @@ public class CeasService extends Service {
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
 
         long nextAnnMs = getNextAnnouncementMillis();
-        String nextStr = "Nicio oră activă";
+        String nextStr = isRunning ? "Nicio oră activă" : "Ceas vocal oprit";
         if (nextAnnMs > 0) {
             Calendar c = Calendar.getInstance(); c.setTimeInMillis(nextAnnMs);
             nextStr = String.format(Locale.getDefault(), "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
@@ -126,21 +128,21 @@ public class CeasService extends Service {
         if (!"idle".equals(exPhase) && exEndTime > System.currentTimeMillis()) {
             String label = "work".equals(exPhase) ? (exLoopEnabled ? "💪 Seria " + exSetCount + " • Rămase:" : "💪 Exercițiu • Rămase:") : "😮‍💨 Pauză • Rămase:";
             b.setContentTitle(label)
-             .setContentText("Următorul anunț oră: " + nextStr)
+             .setContentText(isRunning ? ("Următorul anunț oră: " + nextStr) : "Cronometru exerciții activ")
              .setWhen(exEndTime)
              .setShowWhen(true)
              .setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
-        } else if (nextAnnMs > System.currentTimeMillis()) {
+        } else if (isRunning && nextAnnMs > System.currentTimeMillis()) {
             b.setContentTitle("⏰ Următorul anunț (" + nextStr + ") în:")
-             .setContentText("Exercițiu pregătit: " + exDurationMinutes + " min")
+             .setContentText("Exercițiu pregătit: " + exDurationMinutes + " min (Volum/Căști: Start)")
              .setWhen(nextAnnMs)
              .setShowWhen(true)
              .setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else {
-            b.setContentTitle("⏰ Ceas Vorbitor activ")
-             .setContentText(nextStr)
+            b.setContentTitle("⏱️ Cronometru pregătit: " + exDurationMinutes + " min")
+             .setContentText("Apasă Volum sau Play pe căști pentru Start")
              .setUsesChronometer(false);
         }
         return b.build();
@@ -152,20 +154,18 @@ public class CeasService extends Service {
     }
 
     public void toggleExercise() {
-        if (!exModeEnabled) return;
         if (!"idle".equals(exPhase)) {
             exPhase = "idle"; exEndTime = 0; exSetCount = 0; lastSpoken321 = -1;
             playBeepTone();
         } else {
             exPhase = "work"; exSetCount = 1; lastSpoken321 = -1;
-            exEndTime = System.currentTimeMillis() + exDurationMinutes * 60000L;
+            exEndTime = System.currentTimeMillis() + Math.max(1, exDurationMinutes) * 60000L;
             playBeepTone();
         }
         refreshNotifNow();
     }
 
     private void tickSecond() {
-        if (!isRunning) return;
         long nowMs = System.currentTimeMillis();
         Calendar cal = Calendar.getInstance();
         int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE), s = cal.get(Calendar.SECOND);
@@ -179,7 +179,7 @@ public class CeasService extends Service {
                     if (exLoopEnabled) { exPhase = "rest"; exEndTime = nowMs + exRestSeconds * 1000L; }
                     else { exPhase = "idle"; exEndTime = 0; }
                 } else {
-                    exPhase = "work"; exSetCount++; exEndTime = nowMs + exDurationMinutes * 60000L;
+                    exPhase = "work"; exSetCount++; exEndTime = nowMs + Math.max(1, exDurationMinutes) * 60000L;
                     playTripleTone();
                 }
                 refreshNotifNow();
@@ -192,26 +192,29 @@ public class CeasService extends Service {
             }
         }
 
-        String key = h + ":" + m;
-        if (s <= 8 && activeHours[h] && isMinuteMatched(cal) && !key.equals(lastTriggeredKey)) {
-            lastTriggeredKey = key;
-            if ("beep".equals(voiceMode)) playBeepTone();
-            else {
-                String txt = "Este ora " + h;
-                if ("full".equals(voiceMode)) {
-                    if (m == 0) txt += " fix";
-                    else if (m == 1) txt += " și un minut";
-                    else txt += " și " + m + " minute";
+        if (isRunning) {
+            String key = h + ":" + m;
+            if (s <= 8 && activeHours[h] && isMinuteMatched(cal) && !key.equals(lastTriggeredKey)) {
+                lastTriggeredKey = key;
+                if ("beep".equals(voiceMode)) playBeepTone();
+                else {
+                    String txt = "Este ora " + h;
+                    if ("full".equals(voiceMode)) {
+                        if (m == 0) txt += " fix";
+                        else if (m == 1) txt += " și un minut";
+                        else txt += " și " + m + " minute";
+                    }
+                    speakText(txt, 0.95f);
                 }
-                speakText(txt, 0.95f);
+                scheduleExactWakeAlarm();
+                refreshNotifNow();
             }
-            scheduleExactWakeAlarm();
-            refreshNotifNow();
         }
     }
     @Override
     public void onCreate() {
         super.onCreate();
+        for (int i = 8; i <= 22; i++) activeHours[i] = true;
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CeasVorbitor::ServiceLock");
@@ -280,12 +283,12 @@ public class CeasService extends Service {
                 scheduleExactWakeAlarm();
                 refreshNotifNow();
             } else if (ACT_STOP.equals(act)) {
-                isRunning = false; exPhase = "idle";
-                stopForeground(true);
-                stopSelf();
-                return START_NOT_STICKY;
+                isRunning = false;
+                refreshNotifNow();
             } else if (ACT_EX_TOGGLE.equals(act)) {
                 toggleExercise();
+            } else if (ACT_REFRESH.equals(act)) {
+                refreshNotifNow();
             } else if (ACT_ALARM_WAKE.equals(act)) {
                 tickSecond();
             }
@@ -295,7 +298,7 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning) {
+        if (isRunning || !"idle".equals(exPhase)) {
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
             PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
@@ -308,11 +311,11 @@ public class CeasService extends Service {
 
     @Override
     public void onDestroy() {
-        isRunning = false; keepAudio = false;
+        keepAudio = false;
         handler.removeCallbacks(ticker);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
         super.onDestroy();
     }
-}
+        }

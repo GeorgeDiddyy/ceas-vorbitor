@@ -316,7 +316,7 @@
             playBeep();
             updateExerciseUI();
             checkExerciseTimer();
-            updateLiveLockScreenNotification();
+            updateLiveLockScreenNotification(true);
         }
     }
     function stopExerciseTimer(withBeep = true) {
@@ -324,7 +324,7 @@
         if (exAudioPlayer) exAudioPlayer.pause();
         if (withBeep) playBeep();
         updateExerciseUI();
-        updateLiveLockScreenNotification();
+        updateLiveLockScreenNotification(true);
     }
     function checkExerciseTimer() {
         if (exPhase === 'idle') {
@@ -376,56 +376,51 @@
                 if (fg.requestPermissions) await fg.requestPermissions();
                 if (fg.createNotificationChannel) {
                     await fg.createNotificationChannel({
-                        id: 'ceas_vorbitor_live_v2',
-                        name: 'Ceas Vorbitor Live',
-                        description: 'Afiseaza timpul ramas pe ecranul de blocare',
-                        importance: 4
+                        id: 'ceas_vorbitor_bg_service',
+                        name: 'Serviciu Fundal Ceas',
+                        description: 'Mentine aplicatia activa',
+                        importance: 2
                     });
                 }
-                lastNotifTitle = liveExerciseText ? liveExerciseText : ('⏰ ' + liveNextClockText);
-                lastNotifBody = liveExerciseText ? ('⏰ ' + liveNextClockText) : ('Exercițiu pregătit: ' + exDurationMinutes + ' min');
                 await fg.startForegroundService({
-                    id: 1002,
-                    title: lastNotifTitle,
-                    body: lastNotifBody,
+                    id: 1001,
+                    title: 'Ceas Vorbitor activ',
+                    body: 'Serviciu activ în fundal',
                     smallIcon: 'ic_stat_icon_config_sample',
-                    notificationChannelId: 'ceas_vorbitor_live_v2',
+                    notificationChannelId: 'ceas_vorbitor_bg_service',
                     serviceType: 2
                 });
             }
+            updateLiveLockScreenNotification(true);
         } catch (e) {}
     }
 
-    async function updateLiveLockScreenNotification() {
+    function updateLiveLockScreenNotification(force = false) {
         if (!isRunning) return;
         const nowMs = Date.now();
-        const minGap = liveExerciseText ? 2000 : 5000;
-        if (nowMs - lastNotifUpdateMs < minGap) return;
+        const minGap = liveExerciseText ? 3000 : 15000;
+        if (!force && (nowMs - lastNotifUpdateMs < minGap)) return;
 
         try {
-            const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
-            if (!fg) return;
             const title = liveExerciseText ? liveExerciseText : ('⏰ ' + liveNextClockText);
             const body = liveExerciseText ? ('⏰ ' + liveNextClockText) : ('Exercițiu pregătit: ' + exDurationMinutes + ' min');
-            if (title === lastNotifTitle && body === lastNotifBody) return;
+            if (!force && title === lastNotifTitle && body === lastNotifBody) return;
 
             lastNotifUpdateMs = nowMs;
             lastNotifTitle = title;
             lastNotifBody = body;
 
-            await fg.startForegroundService({
-                id: 1002,
-                title: title,
-                body: body,
-                smallIcon: 'ic_stat_icon_config_sample',
-                notificationChannelId: 'ceas_vorbitor_live_v2',
-                serviceType: 2
-            });
+            if (window.AndroidSilentNotif && window.AndroidSilentNotif.updateSilentNotif) {
+                window.AndroidSilentNotif.updateSilentNotif(title, body);
+            }
         } catch (e) {}
     }
 
     async function stopNativeForegroundService() {
         try {
+            if (window.AndroidSilentNotif && window.AndroidSilentNotif.clearSilentNotif) {
+                window.AndroidSilentNotif.clearSilentNotif();
+            }
             const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
             if (fg) await fg.stopForegroundService();
             lastNotifTitle = ""; lastNotifBody = "";
@@ -550,7 +545,7 @@
     function saveSettings() {
         const checkedRadio = document.querySelector('input[name="mode"]:checked');
         const mode = checkedRadio ? checkedRadio.value : 'full';
-        localStorage.setItem('ceas_settings_fg13', JSON.stringify({
+        localStorage.setItem('ceas_settings_final_v1', JSON.stringify({
             mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100),
             batAlertEnabled, batTargetPercent, isRunning, startEpochMinute,
             exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled, exUseCustomSound
@@ -576,7 +571,7 @@
         }
     }
     function loadSettings() {
-        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg13'));
+        const saved = JSON.parse(localStorage.getItem('ceas_settings_final_v1'));
         let shouldAutoStart = false;
         if (saved) {
             activeHours = saved.activeHours || activeHours;
@@ -655,7 +650,7 @@
         document.getElementById('clock').textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         updateCountdown(now);
         checkExerciseTimer();
-        updateLiveLockScreenNotification();
+        updateLiveLockScreenNotification(false);
         const currentKey = h + ':' + m;
         if (isRunning && s <= 5 && isMinuteMatched(now) && lastTriggeredKey !== currentKey) {
             lastTriggeredKey = currentKey; triggerAlert(false);

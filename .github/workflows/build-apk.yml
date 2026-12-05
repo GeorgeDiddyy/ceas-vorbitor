@@ -32,13 +32,13 @@ jobs:
           package com.ceas.vorbitor;
           import android.os.Bundle;
           import android.view.KeyEvent;
-          import android.support.v4.media.session.MediaSessionCompat;
-          import android.support.v4.media.session.PlaybackStateCompat;
-          import androidx.media.VolumeProviderCompat;
+          import android.media.VolumeProvider;
+          import android.media.session.MediaSession;
+          import android.media.session.PlaybackState;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
-              private MediaSessionCompat mediaSession;
+              private MediaSession mediaSession;
 
               private void triggerWebVolume() {
                   if (this.bridge != null && this.bridge.getWebView() != null) {
@@ -51,15 +51,14 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  mediaSession = new MediaSessionCompat(this, "CeasVorbitorMedia");
-                  mediaSession.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
-                  PlaybackStateCompat state = new PlaybackStateCompat.Builder()
-                          .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_PLAY_PAUSE)
-                          .setState(PlaybackStateCompat.STATE_PLAYING, 0, 1.0f)
+                  mediaSession = new MediaSession(this, "CeasVorbitorMedia");
+                  PlaybackState state = new PlaybackState.Builder()
+                          .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)
+                          .setState(PlaybackState.STATE_PLAYING, 0, 1.0f)
                           .build();
                   mediaSession.setPlaybackState(state);
 
-                  VolumeProviderCompat volumeProvider = new VolumeProviderCompat(VolumeProviderCompat.VOLUME_CONTROL_RELATIVE, 100, 50) {
+                  VolumeProvider volumeProvider = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
                       @Override
                       public void onAdjustVolume(int direction) {
                           if (direction != 0) {

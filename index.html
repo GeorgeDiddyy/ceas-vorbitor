@@ -135,9 +135,7 @@
                     serviceType: 2
                 });
             }
-        } catch (e) {
-            alert("Info serviciu fundal: " + (e.message || e));
-        }
+        } catch (e) {}
     }
 
     async function stopNativeForegroundService() {
@@ -252,11 +250,33 @@
         }
     }
     function saveSettings() {
-        const mode = document.querySelector('input[name="mode"]:checked').value;
-        localStorage.setItem('ceas_settings_fg2', JSON.stringify({ mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100), batAlertEnabled, batTargetPercent }));
+        const checkedRadio = document.querySelector('input[name="mode"]:checked');
+        const mode = checkedRadio ? checkedRadio.value : 'full';
+        localStorage.setItem('ceas_settings_fg3', JSON.stringify({
+            mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100),
+            batAlertEnabled, batTargetPercent, isRunning, startEpochMinute
+        }));
+    }
+    async function applyRunningState(runState) {
+        isRunning = runState;
+        const btn = document.getElementById('powerBtn');
+        if (isRunning) {
+            if (!startEpochMinute) startEpochMinute = Math.floor(Date.now() / 60000);
+            btn.textContent = 'PORNIT (Apasă pentru OFF)'; btn.className = 'power-btn on';
+            await startNativeForegroundService();
+            startBackgroundKeepAlive(); updateClock();
+            if (!timerId) timerId = setInterval(updateClock, 1000);
+        } else {
+            btn.textContent = 'OPRIT (Apasă pentru ON)'; btn.className = 'power-btn off';
+            await stopNativeForegroundService();
+            stopBackgroundKeepAlive(); clearInterval(timerId); timerId = null;
+            if (currentAudioPlayer) currentAudioPlayer.pause();
+            updateCountdown(new Date());
+        }
     }
     function loadSettings() {
-        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg2'));
+        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg3'));
+        let shouldAutoStart = false;
         if (saved) {
             activeHours = saved.activeHours || activeHours;
             intervalMinutes = saved.intervalMinutes || 60;
@@ -266,12 +286,19 @@
             document.getElementById('volumeLabel').textContent = vol + '%';
             if (saved.batAlertEnabled !== undefined) batAlertEnabled = saved.batAlertEnabled;
             if (saved.batTargetPercent !== undefined) batTargetPercent = saved.batTargetPercent;
-            const radio = document.querySelector('input[name="mode"][value="' + saved.mode + '"]');
+            if (saved.startEpochMinute) startEpochMinute = saved.startEpochMinute;
+            const targetMode = saved.mode || 'full';
+            const radio = document.querySelector('input[name="mode"][value="' + targetMode + '"]');
             if (radio) radio.checked = true;
+            shouldAutoStart = !!saved.isRunning;
+        } else {
+            const defaultRadio = document.querySelector('input[name="mode"][value="full"]');
+            if (defaultRadio) defaultRadio.checked = true;
         }
         const savedAudio = JSON.parse(localStorage.getItem('ceas_custom_audio'));
         if (savedAudio && savedAudio.data) { customAudioData = savedAudio.data; customAudioName = savedAudio.name; document.getElementById('fileNameLabel').textContent = "✅ Încărcat: " + customAudioName; }
         toggleCustomBox(); updateIntervalUI(); updateBatteryUI(); renderHours(); initBatteryMonitor();
+        if (shouldAutoStart) applyRunningState(true);
     }
     function playBeep() {
         if (appVolume <= 0) return;
@@ -324,21 +351,13 @@
         }
     }
     async function togglePower() {
-        isRunning = !isRunning;
-        const btn = document.getElementById('powerBtn');
-        if (isRunning) {
+        const nextState = !isRunning;
+        if (nextState) {
             startEpochMinute = Math.floor(Date.now() / 60000);
             lastTriggeredKey = new Date().getHours() + ':' + new Date().getMinutes();
-            btn.textContent = 'PORNIT (Apasă pentru OFF)'; btn.className = 'power-btn on';
-            await startNativeForegroundService();
-            startBackgroundKeepAlive(); updateClock(); timerId = setInterval(updateClock, 1000);
-        } else {
-            btn.textContent = 'OPRIT (Apasă pentru ON)'; btn.className = 'power-btn off';
-            await stopNativeForegroundService();
-            stopBackgroundKeepAlive(); clearInterval(timerId); timerId = null;
-            if (currentAudioPlayer) currentAudioPlayer.pause();
-            updateCountdown(new Date());
         }
+        await applyRunningState(nextState);
+        saveSettings();
     }
     loadSettings();
     setInterval(() => { if (!isRunning) { const now = new Date(); document.getElementById('clock').textContent = now.toTimeString().split(' ')[0]; } }, 1000);

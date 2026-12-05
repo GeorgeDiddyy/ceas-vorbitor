@@ -121,8 +121,7 @@ public class CeasService extends Service {
         String nextStr = isRunning ? "Ceas activ" : "Ceas vocal oprit";
         if (nextAnnMs > nowMs) {
             Calendar c = Calendar.getInstance(); c.setTimeInMillis(nextAnnMs);
-            long diff = (nextAnnMs - nowMs) / 1000L;
-            nextStr = String.format(Locale.getDefault(), "Anunț %02d:%02d (în %02d:%02d)", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), diff / 60, diff % 60);
+            nextStr = String.format(Locale.getDefault(), "Anunț %02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
         }
 
         b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
@@ -130,11 +129,9 @@ public class CeasService extends Service {
          .setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(pi);
 
         if (!"idle".equals(exPhase) && exEndTime > nowMs) {
-            long remSec = Math.max(0, (long) Math.ceil((exEndTime - nowMs) / 1000.0));
-            String mmss = String.format(Locale.getDefault(), "%02d:%02d", remSec / 60, remSec % 60);
             String title = "work".equals(exPhase)
-                ? (exLoopEnabled ? "💪 Seria " + exSetCount + " • Rămas: " + mmss : "💪 Cronometru • Rămas: " + mmss)
-                : "😮‍💨 Pauză • Rămas: " + mmss;
+                ? (exLoopEnabled ? "💪 Seria " + exSetCount : "💪 Cronometru")
+                : "😮‍💨 Pauză";
             b.setContentTitle(title)
              .setContentText(nextStr + " • Volum: Stop")
              .setWhen(exEndTime).setShowWhen(true).setUsesChronometer(true);
@@ -172,6 +169,7 @@ public class CeasService extends Service {
         }
         refreshNotifNow();
     }
+
     private void tickSecond() {
         long nowMs = System.currentTimeMillis();
         Calendar cal = Calendar.getInstance();
@@ -189,6 +187,7 @@ public class CeasService extends Service {
                     exPhase = "work"; exSetCount++; exEndTime = nowMs + Math.max(1, exDurationMinutes) * 60000L;
                     playTripleTone();
                 }
+                refreshNotifNow();
             } else {
                 int totalSec = (int) Math.ceil(remMs / 1000.0);
                 if (exVoice321Enabled && (totalSec == 3 || totalSec == 2 || totalSec == 1) && lastSpoken321 != totalSec) {
@@ -196,9 +195,6 @@ public class CeasService extends Service {
                     speakText(String.valueOf(totalSec), 1.05f);
                 }
             }
-            refreshNotifNow();
-        } else if (isRunning && (s % 5 == 0)) {
-            refreshNotifNow();
         }
 
         if (isRunning) {
@@ -220,7 +216,6 @@ public class CeasService extends Service {
             }
         }
     }
-
     @Override
     public void onCreate() {
         super.onCreate();
@@ -267,6 +262,7 @@ public class CeasService extends Service {
             .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
         mediaSession.setActive(true);
     }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (!keepAudio) {
@@ -338,4 +334,4 @@ public class CeasService extends Service {
         if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
         super.onDestroy();
     }
-                                                     }
+    }

@@ -118,14 +118,26 @@
             const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
             if (fg) {
                 if (fg.requestPermissions) await fg.requestPermissions();
+                if (fg.createNotificationChannel) {
+                    await fg.createNotificationChannel({
+                        id: 'ceas_vorbitor_channel',
+                        name: 'Ceas Vorbitor Fundal',
+                        description: 'Mentine ceasul activ in fundal',
+                        importance: 3
+                    });
+                }
                 await fg.startForegroundService({
                     id: 1001,
                     title: 'Ceas Vorbitor activ',
                     body: 'Anunță ora în fundal. Apasă OFF în aplicație pentru oprire.',
-                    smallIcon: 'ic_launcher'
+                    smallIcon: 'ic_stat_icon_config_sample',
+                    notificationChannelId: 'ceas_vorbitor_channel',
+                    serviceType: 2
                 });
             }
-        } catch (e) {}
+        } catch (e) {
+            alert("Info serviciu fundal: " + (e.message || e));
+        }
     }
 
     async function stopNativeForegroundService() {
@@ -241,10 +253,10 @@
     }
     function saveSettings() {
         const mode = document.querySelector('input[name="mode"]:checked').value;
-        localStorage.setItem('ceas_settings_fg', JSON.stringify({ mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100), batAlertEnabled, batTargetPercent }));
+        localStorage.setItem('ceas_settings_fg2', JSON.stringify({ mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100), batAlertEnabled, batTargetPercent }));
     }
     function loadSettings() {
-        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg'));
+        const saved = JSON.parse(localStorage.getItem('ceas_settings_fg2'));
         if (saved) {
             activeHours = saved.activeHours || activeHours;
             intervalMinutes = saved.intervalMinutes || 60;

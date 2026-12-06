@@ -39,7 +39,7 @@ public class CeasService extends Service {
     private int lastSpoken321 = -1;
     private long lastToggleMs = 0;
 
-    private static final String CHANNEL_ID = "ceas_live_timer_v6";
+    private static final String CHANNEL_ID = "ceas_live_timer_v7";
     private static final int NOTIF_ID = 2026;
     public static final String ACT_START = "com.ceas.vorbitor.START";
     public static final String ACT_STOP = "com.ceas.vorbitor.STOP";
@@ -128,17 +128,17 @@ public class CeasService extends Service {
          .setOngoing(true).setOnlyAlertOnce(true)
          .setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(pi);
 
-        if (!"idle".equals(exPhase) && exEndTime > nowMs) {
+        if (exModeEnabled && !"idle".equals(exPhase) && exEndTime > nowMs) {
             String title = "work".equals(exPhase)
                 ? (exLoopEnabled ? "💪 Seria " + exSetCount : "💪 Cronometru")
                 : "😮‍💨 Pauză";
             b.setContentTitle(title)
-             .setContentText(nextStr + " • Volum: Stop")
+             .setContentText(isRunning ? (nextStr + " • Volum: Stop") : "Volum: Stop")
              .setWhen(exEndTime).setShowWhen(true).setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else if (isRunning && nextAnnMs > nowMs) {
             b.setContentTitle("⏰ " + nextStr)
-             .setContentText("Cronometru pregătit: " + exDurationMinutes + " min (Volum: Start)")
+             .setContentText(exModeEnabled ? ("Cronometru pregătit: " + exDurationMinutes + " min (Volum: Start)") : "Ceas vorbitor activ")
              .setWhen(nextAnnMs).setShowWhen(true).setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else {
@@ -149,12 +149,39 @@ public class CeasService extends Service {
         return b.build();
     }
 
+    private void updateMediaSessionState() {
+        if (mediaSession == null) return;
+        if (exModeEnabled) {
+            mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
+                @Override public void onAdjustVolume(int direction) {
+                    if (direction != 0 && exModeEnabled) handler.post(() -> toggleExercise());
+                }
+            });
+            mediaSession.setActive(true);
+        } else {
+            mediaSession.setPlaybackToLocal(AudioManager.STREAM_MUSIC);
+            mediaSession.setActive(false);
+        }
+    }
+
     private void refreshNotifNow() {
+        if (!isRunning && !exModeEnabled) {
+            exPhase = "idle"; exEndTime = 0; exSetCount = 0;
+            if (mediaSession != null) mediaSession.setActive(false);
+            stopForeground(true);
+            stopSelf();
+            return;
+        }
+        if (!exModeEnabled && !"idle".equals(exPhase)) {
+            exPhase = "idle"; exEndTime = 0; exSetCount = 0;
+        }
+        updateMediaSessionState();
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(NOTIF_ID, buildLiveChronoNotif());
     }
 
     public void toggleExercise() {
+        if (!exModeEnabled) return;
         long now = System.currentTimeMillis();
         if (now - lastToggleMs < 450) return;
         lastToggleMs = now;
@@ -175,7 +202,7 @@ public class CeasService extends Service {
         Calendar cal = Calendar.getInstance();
         int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE), s = cal.get(Calendar.SECOND);
 
-        if (!"idle".equals(exPhase)) {
+        if (exModeEnabled && !"idle".equals(exPhase)) {
             long remMs = exEndTime - nowMs;
             if (remMs <= 0) {
                 lastSpoken321 = -1;
@@ -232,16 +259,19 @@ public class CeasService extends Service {
             @Override public void onPlay() { toggleExercise(); }
             @Override public void onPause() { toggleExercise(); }
             @Override public void onSkipToNext() {
+                if (!exModeEnabled) return;
                 exDurationMinutes = (exDurationMinutes >= 5) ? 1 : (exDurationMinutes + 1);
                 speakText(exDurationMinutes == 1 ? "Un minut" : exDurationMinutes + " minute", 1.05f);
                 refreshNotifNow();
             }
             @Override public void onSkipToPrevious() {
+                if (!exModeEnabled) return;
                 exDurationMinutes = (exDurationMinutes <= 1) ? 5 : (exDurationMinutes - 1);
                 speakText(exDurationMinutes == 1 ? "Un minut" : exDurationMinutes + " minute", 1.05f);
                 refreshNotifNow();
             }
             @Override public boolean onMediaButtonEvent(Intent i) {
+                if (!exModeEnabled) return super.onMediaButtonEvent(i);
                 KeyEvent ke = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
                 if (ke != null && ke.getAction() == KeyEvent.ACTION_DOWN && ke.getRepeatCount() == 0) {
                     int c = ke.getKeyCode();
@@ -252,19 +282,21 @@ public class CeasService extends Service {
                 return super.onMediaButtonEvent(i);
             }
         });
-        mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
-            @Override public void onAdjustVolume(int direction) {
-                if (direction != 0) handler.post(() -> toggleExercise());
-            }
-        });
         mediaSession.setPlaybackState(new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
-        mediaSession.setActive(true);
+        updateMediaSessionState();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (!isRunning && !exModeEnabled) {
+            if (mediaSession != null) mediaSession.setActive(false);
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         if (!keepAudio) {
             keepAudio = true;
             audioThread = new Thread(() -> {
@@ -314,7 +346,7 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning || !"idle".equals(exPhase)) {
+        if (isRunning || (exModeEnabled && !"idle".equals(exPhase))) {
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
             PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
@@ -334,4 +366,4 @@ public class CeasService extends Service {
         if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
         super.onDestroy();
     }
-    }
+                                                                      }

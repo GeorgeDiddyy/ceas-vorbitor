@@ -43,6 +43,7 @@ jobs:
 
           public class MainActivity extends BridgeActivity {
               private void sendSvc(String action) {
+                  if (!CeasService.isRunning && !CeasService.exModeEnabled && !CeasService.ACT_STOP.equals(action)) return;
                   Intent i = new Intent(this, CeasService.class);
                   if (action != null) i.setAction(action);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
@@ -57,7 +58,6 @@ jobs:
                           ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 202);
                       }
                   }
-                  sendSvc(CeasService.ACT_REFRESH);
 
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().addJavascriptInterface(new Object() {
@@ -77,9 +77,10 @@ jobs:
                               CeasService.exVoice321Enabled = ex321;
                               sendSvc(CeasService.ACT_REFRESH);
                           }
-                          @JavascriptInterface public void startClockService() { sendSvc(CeasService.ACT_START); }
-                          @JavascriptInterface public void stopClockService() { sendSvc(CeasService.ACT_STOP); }
+                          @JavascriptInterface public void startClockService() { CeasService.isRunning = true; sendSvc(CeasService.ACT_START); }
+                          @JavascriptInterface public void stopClockService() { CeasService.isRunning = false; sendSvc(CeasService.ACT_STOP); }
                           @JavascriptInterface public void toggleExService() { sendSvc(CeasService.ACT_EX_TOGGLE); }
+                          @JavascriptInterface public void refreshService() { sendSvc(CeasService.ACT_REFRESH); }
                           @JavascriptInterface public String getServiceState() {
                               long rem = (!"idle".equals(CeasService.exPhase)) ? Math.max(0, (CeasService.exEndTime - System.currentTimeMillis()) / 1000L) : 0;
                               return (CeasService.isRunning ? "1" : "0") + "|" + CeasService.exPhase + "|" + rem + "|" + CeasService.exSetCount + "|" + CeasService.exDurationMinutes;
@@ -90,7 +91,7 @@ jobs:
 
               @Override
               public boolean dispatchKeyEvent(KeyEvent e) {
-                  if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP || e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                  if (CeasService.exModeEnabled && (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP || e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN)) {
                       if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_EX_TOGGLE);
                       return true;
                   }

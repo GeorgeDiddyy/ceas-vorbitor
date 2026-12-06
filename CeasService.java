@@ -159,7 +159,8 @@ public class CeasService extends Service {
             });
             mediaSession.setActive(true);
         } else {
-            mediaSession.setPlaybackToLocal(AudioManager.STREAM_MUSIC);
+            mediaSession.setPlaybackToLocal(new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
+
             mediaSession.setActive(false);
         }
     }

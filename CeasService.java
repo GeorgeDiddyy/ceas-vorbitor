@@ -18,6 +18,11 @@ public class CeasService extends Service {
     public static float volume = 1.0f;
     public static boolean[] activeHours = new boolean[24];
 
+    public static boolean batAlarmEnabled = true;
+    public static int batTargetPercent = 95;
+    private boolean batAlertTriggered = false;
+    private BroadcastReceiver batteryReceiver;
+
     public static boolean exModeEnabled = true;
     public static int exDurationMinutes = 2;
     public static boolean exLoopEnabled = false;
@@ -39,7 +44,7 @@ public class CeasService extends Service {
     private int lastSpoken321 = -1;
     private long lastToggleMs = 0;
 
-    private static final String CHANNEL_ID = "ceas_live_timer_v7";
+    private static final String CHANNEL_ID = "ceas_live_silent_v8";
     private static final int NOTIF_ID = 2026;
     public static final String ACT_START = "com.ceas.vorbitor.START";
     public static final String ACT_STOP = "com.ceas.vorbitor.STOP";
@@ -70,6 +75,25 @@ public class CeasService extends Service {
         playBeepTone();
         handler.postDelayed(this::playBeepTone, 450);
         handler.postDelayed(this::playBeepTone, 900);
+    }
+    private void handleBatteryIntent(Intent intent) {
+        if (intent == null) return;
+        int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        int plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+        if (level < 0 || scale <= 0) return;
+        int pct = Math.round((level * 100f) / scale);
+        boolean isCharging = plugged != 0;
+
+        if (!isCharging || pct < batTargetPercent) {
+            batAlertTriggered = false;
+            return;
+        }
+        if (batAlarmEnabled && isCharging && pct >= batTargetPercent && !batAlertTriggered) {
+            batAlertTriggered = true;
+            playTripleTone();
+            handler.postDelayed(() -> speakText("Bateria a ajuns la " + pct + " la sută", 0.98f), 1350);
+        }
     }
 
     private boolean isMinuteMatched(Calendar cal) {
@@ -105,10 +129,11 @@ public class CeasService extends Service {
             }
         } catch (Exception ignored) {}
     }
+
     private Notification buildLiveChronoNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Cronometru & Ceas Live", NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Cronometru & Ceas Live", NotificationManager.IMPORTANCE_LOW);
             ch.setSound(null, null); ch.enableVibration(false); ch.setShowBadge(false);
             ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             nm.createNotificationChannel(ch);
@@ -148,7 +173,6 @@ public class CeasService extends Service {
         }
         return b.build();
     }
-
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
         if (exModeEnabled) {
@@ -160,13 +184,12 @@ public class CeasService extends Service {
             mediaSession.setActive(true);
         } else {
             mediaSession.setPlaybackToLocal(new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
-
             mediaSession.setActive(false);
         }
     }
 
     private void refreshNotifNow() {
-        if (!isRunning && !exModeEnabled) {
+        if (!isRunning && !exModeEnabled && !batAlarmEnabled) {
             exPhase = "idle"; exEndTime = 0; exSetCount = 0;
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true);
@@ -255,6 +278,12 @@ public class CeasService extends Service {
         }
         tts = new TextToSpeech(this, st -> { if (st == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("ro", "RO")); });
 
+        batteryReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) { handleBatteryIntent(intent); }
+        };
+        Intent stickyBat = registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (stickyBat != null) handleBatteryIntent(stickyBat);
+
         mediaSession = new MediaSession(this, "CeasVorbitorSvcMedia");
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { toggleExercise(); }
@@ -291,7 +320,7 @@ public class CeasService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!isRunning && !exModeEnabled) {
+        if (!isRunning && !exModeEnabled && !batAlarmEnabled) {
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true);
             stopSelf();
@@ -347,7 +376,7 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning || (exModeEnabled && !"idle".equals(exPhase))) {
+        if (isRunning || batAlarmEnabled || (exModeEnabled && !"idle".equals(exPhase))) {
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
             PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
@@ -362,9 +391,11 @@ public class CeasService extends Service {
     public void onDestroy() {
         keepAudio = false;
         handler.removeCallbacks(ticker);
+        try { if (batteryReceiver != null) unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
         super.onDestroy();
     }
-                                                                      }
+            }
+            

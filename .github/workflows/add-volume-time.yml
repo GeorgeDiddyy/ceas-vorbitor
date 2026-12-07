@@ -1,0 +1,69 @@
+name: Adauga Ora pe Volum
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Adauga pronuntare ora pe butonul de volum cand cronometrul e OFF
+        run: |
+          python3 - << 'EOF'
+          with open(".github/workflows/build-apk.yml", "r", encoding="utf-8") as f:
+              yml = f.read()
+          yml = yml.replace(
+              "if (CeasService.exModeEnabled && (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP",
+              "if ((CeasService.exModeEnabled || CeasService.isRunning) && (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP"
+          )
+          with open(".github/workflows/build-apk.yml", "w", encoding="utf-8") as f:
+              f.write(yml)
+
+          with open("CeasService.java", "r", encoding="utf-8") as f:
+              java = f.read()
+
+          java = java.replace("if (exModeEnabled) {", "if (exModeEnabled || isRunning) {", 1)
+          java = java.replace("if (direction != 0 && exModeEnabled)", "if (direction != 0 && (exModeEnabled || isRunning))", 1)
+
+          old_toggle = """    public void toggleExercise() {
+                  if (!exModeEnabled) return;
+                  long now = System.currentTimeMillis();
+                  if (now - lastToggleMs < 450) return;
+                  lastToggleMs = now;"""
+
+          new_toggle = """    public void toggleExercise() {
+                  long now = System.currentTimeMillis();
+                  if (now - lastToggleMs < 450) return;
+                  lastToggleMs = now;
+                  if (!exModeEnabled) {
+                      if (!isRunning) return;
+                      Calendar cal = Calendar.getInstance();
+                      int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE);
+                      String txt = "Este ora " + h;
+                      if ("full".equals(voiceMode)) {
+                          if (m == 0) txt += " fix";
+                          else if (m == 1) txt += " și un minut";
+                          else txt += " și " + m + " minute";
+                      }
+                      vibrateShort(100);
+                      speakText(txt, 0.95f);
+                      return;
+                  }"""
+
+          assert old_toggle in java, "Nu s-a gasit toggleExercise"
+          java = java.replace(old_toggle, new_toggle, 1)
+
+          with open("CeasService.java", "w", encoding="utf-8") as f:
+              f.write(java)
+          EOF
+      - name: Salveaza modificarile
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add .github/workflows/build-apk.yml CeasService.java
+          git commit -m "Adauga pronuntare ora pe butonul de volum"
+          git push
+          

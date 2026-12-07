@@ -226,6 +226,24 @@ public class CeasService extends Service {
         Calendar cal = Calendar.getInstance();
         int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE), s = cal.get(Calendar.SECOND);
 
+        if (batAlarmEnabled) {
+            try {
+                BatteryManager bm = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+                Intent batStatus = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                int plugged = batStatus != null ? batStatus.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) : 0;
+                int pct = bm != null ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) : -1;
+                boolean isCharging = plugged != 0 || (bm != null && bm.isCharging());
+                if (!isCharging || pct < batTargetPercent) {
+                    batAlertTriggered = false;
+                } else if (pct >= batTargetPercent && !batAlertTriggered) {
+                    batAlertTriggered = true;
+                    playTripleTone();
+                    final int finalPct = pct;
+                    handler.postDelayed(() -> speakText("Bateria a ajuns la " + finalPct + " la sută", 0.98f), 1350);
+                }
+            } catch (Exception ignored) {}
+        }
+
         if (exModeEnabled && !"idle".equals(exPhase)) {
             long remMs = exEndTime - nowMs;
             if (remMs <= 0) {
@@ -397,5 +415,5 @@ public class CeasService extends Service {
         if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
         super.onDestroy();
     }
-            }
-            
+                                                     }
+                

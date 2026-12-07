@@ -1,4 +1,4 @@
-wpackage com.ceas.vorbitor;
+package com.ceas.vorbitor;
 
 import android.app.*;
 import android.content.*;

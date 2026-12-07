@@ -482,6 +482,4 @@ public class CeasService extends Service {
     }
 }
 
-                    if (c == KeyEvent.KEYCODE_MEDIA_NEXT) { onSkipToNext(); return true; }
-                    if (c == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { onSkipToPrevious(); return true; }
-                    if (c
+                    

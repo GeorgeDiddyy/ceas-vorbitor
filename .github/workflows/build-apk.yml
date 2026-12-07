@@ -26,7 +26,7 @@ jobs:
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/text-to-speech@6 --legacy-peer-deps
           npx cap init "Ceas Vorbitor" "com.ceas.vorbitor" --web-dir=www
           npx cap add android
-          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <uses-permission android:name="android.permission.VIBRATE" \/>\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
           sed -i 's/<\/application>/    <service android:name=".CeasService" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" android:exported="false" \/>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
           cp CeasService.java android/app/src/main/java/com/ceas/vorbitor/CeasService.java
           cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/MainActivity.java
@@ -35,15 +35,18 @@ jobs:
           import android.content.*;
           import android.content.pm.PackageManager;
           import android.os.*;
+          import android.util.Base64;
           import android.view.KeyEvent;
           import android.webkit.JavascriptInterface;
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
           import com.getcapacitor.BridgeActivity;
+          import java.io.File;
+          import java.io.FileOutputStream;
 
           public class MainActivity extends BridgeActivity {
               private void sendSvc(String action) {
-                  if (!CeasService.isRunning && !CeasService.exModeEnabled && !CeasService.ACT_STOP.equals(action)) return;
+                  if (!CeasService.isRunning && !CeasService.exModeEnabled && !CeasService.batAlarmEnabled && !CeasService.lowBatAlarmEnabled && !CeasService.ACT_STOP.equals(action)) return;
                   Intent i = new Intent(this, CeasService.class);
                   if (action != null) i.setAction(action);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
@@ -63,7 +66,9 @@ jobs:
                       this.bridge.getWebView().addJavascriptInterface(new Object() {
                           @JavascriptInterface
                           public void syncConfig(int interval, int startEpoch, String mode, float vol, String hoursCsv,
-                                                 boolean exEnabled, int exMin, boolean exLoop, int exRest, boolean ex321) {
+                                                 boolean exEnabled, int exMin, boolean exLoop, int exRest, boolean ex321,
+                                                 boolean batEn, int batPct, String batSound, String batTxt,
+                                                 boolean lowBatEn, int lowBatPct) {
                               CeasService.intervalMinutes = interval;
                               CeasService.startEpochMinute = startEpoch;
                               CeasService.voiceMode = mode;
@@ -75,8 +80,29 @@ jobs:
                               CeasService.exLoopEnabled = exLoop;
                               CeasService.exRestSeconds = exRest;
                               CeasService.exVoice321Enabled = ex321;
+                              CeasService.batAlarmEnabled = batEn;
+                              CeasService.batTargetPercent = batPct;
+                              CeasService.batSoundType = batSound;
+                              CeasService.batCustomText = batTxt;
+                              CeasService.lowBatAlarmEnabled = lowBatEn;
+                              CeasService.lowBatTargetPercent = lowBatPct;
                               sendSvc(CeasService.ACT_REFRESH);
                           }
+                          @JavascriptInterface
+                          public void saveBatCustomAudio(String base64Data) {
+                              try {
+                                  if (base64Data == null || base64Data.isEmpty()) return;
+                                  int comma = base64Data.indexOf(',');
+                                  String pure = (comma >= 0) ? base64Data.substring(comma + 1) : base64Data;
+                                  byte[] bytes = Base64.decode(pure, Base64.DEFAULT);
+                                  File out = new File(getFilesDir(), "bat_custom_alarm.audio");
+                                  FileOutputStream fos = new FileOutputStream(out);
+                                  fos.write(bytes);
+                                  fos.close();
+                                  CeasService.batCustomAudioPath = out.getAbsolutePath();
+                              } catch (Exception ignored) {}
+                          }
+                          @JavascriptInterface public void testBatteryAlarm() { sendSvc(CeasService.ACT_TEST_BAT); }
                           @JavascriptInterface public void startClockService() { CeasService.isRunning = true; sendSvc(CeasService.ACT_START); }
                           @JavascriptInterface public void stopClockService() { CeasService.isRunning = false; sendSvc(CeasService.ACT_STOP); }
                           @JavascriptInterface public void toggleExService() { sendSvc(CeasService.ACT_EX_TOGGLE); }

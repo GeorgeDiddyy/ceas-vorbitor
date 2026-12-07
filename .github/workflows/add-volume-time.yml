@@ -13,6 +13,8 @@ jobs:
       - name: Adauga pronuntare ora pe butonul de volum cand cronometrul e OFF
         run: |
           python3 - << 'EOF'
+          import re
+
           with open(".github/workflows/build-apk.yml", "r", encoding="utf-8") as f:
               yml = f.read()
           yml = yml.replace(
@@ -28,13 +30,8 @@ jobs:
           java = java.replace("if (exModeEnabled) {", "if (exModeEnabled || isRunning) {", 1)
           java = java.replace("if (direction != 0 && exModeEnabled)", "if (direction != 0 && (exModeEnabled || isRunning))", 1)
 
-          old_toggle = """    public void toggleExercise() {
-                  if (!exModeEnabled) return;
-                  long now = System.currentTimeMillis();
-                  if (now - lastToggleMs < 450) return;
-                  lastToggleMs = now;"""
-
-          new_toggle = """    public void toggleExercise() {
+          pattern = r"public void toggleExercise\(\)\s*\{\s*if\s*\(!exModeEnabled\)\s*return;\s*long now = System\.currentTimeMillis\(\);\s*if\s*\(now - lastToggleMs < 450\)\s*return;\s*lastToggleMs = now;"
+          replacement = """public void toggleExercise() {
                   long now = System.currentTimeMillis();
                   if (now - lastToggleMs < 450) return;
                   lastToggleMs = now;
@@ -53,11 +50,11 @@ jobs:
                       return;
                   }"""
 
-          assert old_toggle in java, "Nu s-a gasit toggleExercise"
-          java = java.replace(old_toggle, new_toggle, 1)
+          new_java, count = re.subn(pattern, replacement, java, count=1)
+          assert count == 1, "Nu s-a gasit toggleExercise"
 
           with open("CeasService.java", "w", encoding="utf-8") as f:
-              f.write(java)
+              f.write(new_java)
           EOF
       - name: Salveaza modificarile
         run: |

@@ -159,7 +159,6 @@ public class CeasService extends Service {
         }
         handler.postDelayed(() -> speakText(finalMsg, 0.98f), delayMs);
     }
-
     private void evaluateBatteryState(int pct, boolean isCharging) {
         if (pct < 0) return;
         if (lowBatAlarmEnabled && !isCharging && pct <= lowBatTargetPercent && !lowBatAlertTriggered) {
@@ -221,7 +220,6 @@ public class CeasService extends Service {
             }
         } catch (Exception ignored) {}
     }
-
     private Notification buildLiveChronoNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
@@ -251,7 +249,7 @@ public class CeasService extends Service {
              .setWhen(exEndTime).setShowWhen(true).setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else if (isRunning && nextAnnMs > nowMs) {
-            b.setContentTitle("⏰ " + nextStr).setContentText(exModeEnabled ? ("Cronometru pregătit: " + exDurationMinutes + " min (Volum: Start)") : "Ceas vorbitor activ")
+            b.setContentTitle("⏰ " + nextStr).setContentText(exModeEnabled ? ("Cronometru: " + exDurationMinutes + " min (Volum: Start)") : "Apasă pe Volum pentru a auzi ora")
              .setWhen(nextAnnMs).setShowWhen(true).setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else if (batAlarmEnabled || lowBatAlarmEnabled) {
@@ -264,10 +262,10 @@ public class CeasService extends Service {
 
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
-        if (exModeEnabled) {
+        if (exModeEnabled || isRunning) {
             mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
                 @Override public void onAdjustVolume(int direction) {
-                    if (direction != 0 && exModeEnabled) handler.post(() -> toggleExercise());
+                    if (direction != 0 && (exModeEnabled || isRunning)) handler.post(() -> toggleExercise());
                 }
             });
             mediaSession.setActive(true);
@@ -288,12 +286,25 @@ public class CeasService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(NOTIF_ID, buildLiveChronoNotif());
     }
-
     public void toggleExercise() {
-        if (!exModeEnabled) return;
         long now = System.currentTimeMillis();
         if (now - lastToggleMs < 450) return;
         lastToggleMs = now;
+
+        if (!exModeEnabled) {
+            if (!isRunning) return;
+            Calendar cal = Calendar.getInstance();
+            int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE);
+            String txt = "Este ora " + h;
+            if ("full".equals(voiceMode)) {
+                if (m == 0) txt += " fix";
+                else if (m == 1) txt += " și un minut";
+                else txt += " și " + m + " minute";
+            }
+            vibrateShort(100);
+            speakText(txt, 0.95f);
+            return;
+        }
 
         if (!"idle".equals(exPhase)) {
             exPhase = "idle"; exEndTime = 0; exSetCount = 0; lastSpoken321 = -1;
@@ -396,90 +407,4 @@ public class CeasService extends Service {
                 speakText(exDurationMinutes == 1 ? "Un minut" : exDurationMinutes + " minute", 1.05f);
                 refreshNotifNow();
             }
-                        @Override public boolean onMediaButtonEvent(Intent i) {
-                if (!exModeEnabled) return super.onMediaButtonEvent(i);
-                KeyEvent ke = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
-                if (ke != null && ke.getAction() == KeyEvent.ACTION_DOWN && ke.getRepeatCount() == 0) {
-                    int c = ke.getKeyCode();
-                    if (c == KeyEvent.KEYCODE_MEDIA_NEXT) { onSkipToNext(); return true; }
-                    if (c == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { onSkipToPrevious(); return true; }
-                    if (c == KeyEvent.KEYCODE_MEDIA_PLAY || c == KeyEvent.KEYCODE_MEDIA_PAUSE || c == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || c == KeyEvent.KEYCODE_HEADSETHOOK) { toggleExercise(); return true; }
-                }
-                return super.onMediaButtonEvent(i);
-            }
-        });
-        mediaSession.setPlaybackState(new PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-            .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
-        updateMediaSessionState();
-    }
-
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
-            if (mediaSession != null) mediaSession.setActive(false);
-            stopForeground(true); stopSelf(); return START_NOT_STICKY;
-        }
-        if (!keepAudio) {
-            keepAudio = true;
-            audioThread = new Thread(() -> {
-                try {
-                    int sr = 8000, bs = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                    silentTrack = new AudioTrack(
-                        new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
-                        new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(sr).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-                        bs, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
-                    short[] silence = new short[bs / 2]; silentTrack.play();
-                    while (keepAudio) silentTrack.write(silence, 0, silence.length);
-                    silentTrack.stop(); silentTrack.release();
-                } catch (Exception ignored) {}
-            });
-            audioThread.start();
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NOTIF_ID, buildLiveChronoNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            else startForeground(NOTIF_ID, buildLiveChronoNotif());
-            ticker = new Runnable() { @Override public void run() { tickSecond(); handler.postDelayed(this, 1000); } };
-            handler.postDelayed(ticker, 1000);
-        }
-
-        if (intent != null && intent.getAction() != null) {
-            String act = intent.getAction();
-            if (ACT_START.equals(act)) {
-                isRunning = true; Calendar c = Calendar.getInstance();
-                lastTriggeredKey = c.get(Calendar.HOUR_OF_DAY) + ":" + c.get(Calendar.MINUTE);
-                scheduleExactWakeAlarm(); refreshNotifNow();
-            } else if (ACT_STOP.equals(act)) { isRunning = false; refreshNotifNow(); }
-            else if (ACT_EX_TOGGLE.equals(act)) { toggleExercise(); }
-            else if (ACT_REFRESH.equals(act)) { refreshNotifNow(); }
-            else if (ACT_ALARM_WAKE.equals(act)) { tickSecond(); }
-            else if (ACT_TEST_BAT.equals(act)) { triggerBatteryAlert(batTargetPercent, null); }
-        }
-        return START_STICKY;
-    }
-
-    @Override
-    public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning || batAlarmEnabled || lowBatAlarmEnabled || (exModeEnabled && !"idle".equals(exPhase))) {
-            Intent restart = new Intent(getApplicationContext(), CeasService.class);
-            PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
-            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-            if (am != null) am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 500, pi);
-        }
-        super.onTaskRemoved(rootIntent);
-    }
-
-    @Override public IBinder onBind(Intent intent) { return null; }
-
-    @Override
-    public void onDestroy() {
-        keepAudio = false; handler.removeCallbacks(ticker);
-        try { if (batteryReceiver != null) unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
-        if (customMediaPlayer != null) { try { customMediaPlayer.release(); } catch (Exception ignored) {} }
-        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-        if (tts != null) { tts.stop(); tts.shutdown(); }
-        if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
-        super.onDestroy();
-    }
-}
-
-                    
+            @Override public boolean onMe

@@ -67,8 +67,8 @@ jobs:
                           @JavascriptInterface
                           public void syncConfig(int interval, int startEpoch, String mode, float vol, String hoursCsv,
                                                  boolean exEnabled, int exMin, boolean exLoop, int exRest, boolean ex321,
-                                                 boolean batEn, int batPct, String batSound, String batTxt,
-                                                 boolean lowBatEn, int lowBatPct) {
+                                                 boolean batEn, String batChargeCsv, String batSound, String batTxt,
+                                                 boolean lowBatEn, String batDischargeCsv) {
                               CeasService.intervalMinutes = interval;
                               CeasService.startEpochMinute = startEpoch;
                               CeasService.voiceMode = mode;
@@ -81,11 +81,11 @@ jobs:
                               CeasService.exRestSeconds = exRest;
                               CeasService.exVoice321Enabled = ex321;
                               CeasService.batAlarmEnabled = batEn;
-                              CeasService.batTargetPercent = batPct;
+                              CeasService.batChargeListCsv = batChargeCsv;
                               CeasService.batSoundType = batSound;
                               CeasService.batCustomText = batTxt;
                               CeasService.lowBatAlarmEnabled = lowBatEn;
-                              CeasService.lowBatTargetPercent = lowBatPct;
+                              CeasService.batDischargeListCsv = batDischargeCsv;
                               sendSvc(CeasService.ACT_REFRESH);
                           }
                           @JavascriptInterface
@@ -106,6 +106,7 @@ jobs:
                           @JavascriptInterface public void startClockService() { CeasService.isRunning = true; sendSvc(CeasService.ACT_START); }
                           @JavascriptInterface public void stopClockService() { CeasService.isRunning = false; sendSvc(CeasService.ACT_STOP); }
                           @JavascriptInterface public void toggleExService() { sendSvc(CeasService.ACT_EX_TOGGLE); }
+                          @JavascriptInterface public void speakTimeNow() { sendSvc(CeasService.ACT_SPEAK_TIME); }
                           @JavascriptInterface public void refreshService() { sendSvc(CeasService.ACT_REFRESH); }
                           @JavascriptInterface public String getServiceState() {
                               long rem = (!"idle".equals(CeasService.exPhase)) ? Math.max(0, (CeasService.exEndTime - System.currentTimeMillis()) / 1000L) : 0;
@@ -117,7 +118,11 @@ jobs:
 
               @Override
               public boolean dispatchKeyEvent(KeyEvent e) {
-                  if (CeasService.exModeEnabled && (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP || e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+                  if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_SPEAK_TIME);
+                      return true;
+                  }
+                  if (CeasService.exModeEnabled && e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
                       if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_EX_TOGGLE);
                       return true;
                   }

@@ -22,13 +22,16 @@ public class CeasService extends Service {
 
     public static boolean batAlarmEnabled = true;
     public static int batTargetPercent = 95;
+    public static String batChargeListCsv = "80,85,90,95";
     public static String batSoundType = "triple_beep";
     public static String batCustomText = "Bateria e la {pct}%";
     public static String batCustomAudioPath = "";
     public static boolean lowBatAlarmEnabled = false;
     public static int lowBatTargetPercent = 20;
-    private boolean batAlertTriggered = false;
-    private boolean lowBatAlertTriggered = false;
+    public static String batDischargeListCsv = "20,15,10";
+
+    private final Set<Integer> triggeredChargePcts = new HashSet<>();
+    private final Set<Integer> triggeredDischargePcts = new HashSet<>();
     private BroadcastReceiver batteryReceiver;
     private MediaPlayer customMediaPlayer;
 
@@ -52,17 +55,18 @@ public class CeasService extends Service {
     private String lastTriggeredKey = "";
     private int lastSpoken321 = -1;
     private long lastToggleMs = 0;
+    private long lastSpeakTimeMs = 0;
 
     private static final String CHANNEL_ID = "ceas_live_silent_v8";
     private static final int NOTIF_ID = 2026;
     public static final String ACT_START = "com.ceas.vorbitor.START";
     public static final String ACT_STOP = "com.ceas.vorbitor.STOP";
     public static final String ACT_EX_TOGGLE = "com.ceas.vorbitor.EX_TOGGLE";
+    public static final String ACT_SPEAK_TIME = "com.ceas.vorbitor.SPEAK_TIME";
     public static final String ACT_REFRESH = "com.ceas.vorbitor.REFRESH";
     public static final String ACT_ALARM_WAKE = "com.ceas.vorbitor.ALARM_WAKE";
     public static final String ACT_TEST_BAT = "com.ceas.vorbitor.TEST_BAT";
-
-    private void speakText(String txt, float rate) {
+       private void speakText(String txt, float rate) {
         if (volume <= 0f || tts == null || txt == null || txt.trim().isEmpty()) return;
         try {
             tts.setSpeechRate(rate);
@@ -98,11 +102,21 @@ public class CeasService extends Service {
 
     private void playBeepTone() { playToneCode(ToneGenerator.TONE_PROP_BEEP, 280); }
 
+    private void playChronoStartSound() {
+        playToneCode(ToneGenerator.TONE_PROP_BEEP2, 160);
+        handler.postDelayed(() -> playToneCode(ToneGenerator.TONE_PROP_ACK, 240), 200);
+    }
+
+    private void playChronoStopSound() {
+        playToneCode(ToneGenerator.TONE_PROP_NACK, 420);
+    }
+
     private void playTripleTone() {
         playBeepTone();
         handler.postDelayed(this::playBeepTone, 450);
         handler.postDelayed(this::playBeepTone, 900);
     }
+
     private void playCustomBatFile(Runnable onDone) {
         try {
             File f = new File(getFilesDir(), "bat_custom_alarm.audio");
@@ -122,8 +136,7 @@ public class CeasService extends Service {
             handler.postDelayed(onDone, 1350);
         }
     }
-
-    private void triggerBatteryAlert(int pct, String overrideMsg) {
+        private void triggerBatteryAlert(int pct, String overrideMsg) {
         String rawMsg = (overrideMsg != null) ? overrideMsg : ((batCustomText != null && !batCustomText.trim().isEmpty()) ? batCustomText : "Bateria e la {pct}%");
         String finalMsg = rawMsg.replace("{pct}", String.valueOf(pct));
         String snd = (batSoundType != null) ? batSoundType : "triple_beep";
@@ -159,22 +172,38 @@ public class CeasService extends Service {
         }
         handler.postDelayed(() -> speakText(finalMsg, 0.98f), delayMs);
     }
+
+    private Set<Integer> parsePctCsv(String csv) {
+        Set<Integer> set = new HashSet<>();
+        if (csv == null || csv.trim().isEmpty()) return set;
+        for (String part : csv.split(",")) {
+            try {
+                int v = Integer.parseInt(part.trim());
+                if (v >= 1 && v <= 100) set.add(v);
+            } catch (Exception ignored) {}
+        }
+        return set;
+    }
+
     private void evaluateBatteryState(int pct, boolean isCharging) {
         if (pct < 0) return;
-        if (lowBatAlarmEnabled && !isCharging && pct <= lowBatTargetPercent && !lowBatAlertTriggered) {
-            lowBatAlertTriggered = true;
-            triggerBatteryAlert(pct, "Atenție, bateria a scăzut la " + pct + " la sută");
-        } else if (isCharging || pct > lowBatTargetPercent + 2) {
-            lowBatAlertTriggered = false;
-        }
 
-        if (!isCharging || pct < batTargetPercent) {
-            batAlertTriggered = false;
-            return;
-        }
-        if (batAlarmEnabled && isCharging && pct >= batTargetPercent && !batAlertTriggered) {
-            batAlertTriggered = true;
-            triggerBatteryAlert(pct, null);
+        if (isCharging) {
+            triggeredDischargePcts.clear();
+            Set<Integer> targets = parsePctCsv(batChargeListCsv);
+            triggeredChargePcts.removeIf(p -> p > pct);
+            if (batAlarmEnabled && targets.contains(pct) && !triggeredChargePcts.contains(pct)) {
+                triggeredChargePcts.add(pct);
+                triggerBatteryAlert(pct, null);
+            }
+        } else {
+            triggeredChargePcts.clear();
+            Set<Integer> targets = parsePctCsv(batDischargeListCsv);
+            triggeredDischargePcts.removeIf(p -> p < pct);
+            if (lowBatAlarmEnabled && targets.contains(pct) && !triggeredDischargePcts.contains(pct)) {
+                triggeredDischargePcts.add(pct);
+                triggerBatteryAlert(pct, "Atenție, bateria a scăzut la " + pct + " la sută");
+            }
         }
     }
 
@@ -193,8 +222,7 @@ public class CeasService extends Service {
         int epochMin = (int) (cal.getTimeInMillis() / 60000L);
         return ((epochMin - startEpochMinute) % intervalMinutes) == 0;
     }
-
-    private long getNextAnnouncementMillis() {
+        private long getNextAnnouncementMillis() {
         if (!isRunning) return 0;
         Calendar next = Calendar.getInstance();
         next.set(Calendar.MILLISECOND, 0); next.set(Calendar.SECOND, 0); next.add(Calendar.MINUTE, 1);
@@ -220,6 +248,7 @@ public class CeasService extends Service {
             }
         } catch (Exception ignored) {}
     }
+
     private Notification buildLiveChronoNotif() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
@@ -245,27 +274,28 @@ public class CeasService extends Service {
 
         if (exModeEnabled && !"idle".equals(exPhase) && exEndTime > nowMs) {
             String title = "work".equals(exPhase) ? (exLoopEnabled ? "💪 Seria " + exSetCount : "💪 Cronometru") : "😮‍💨 Pauză";
-            b.setContentTitle(title).setContentText(isRunning ? (nextStr + " • Volum: Stop") : "Volum: Stop")
+            b.setContentTitle(title).setContentText("Volum Jos: Stop • Volum Sus: Ora")
              .setWhen(exEndTime).setShowWhen(true).setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else if (isRunning && nextAnnMs > nowMs) {
-            b.setContentTitle("⏰ " + nextStr).setContentText(exModeEnabled ? ("Cronometru: " + exDurationMinutes + " min (Volum: Start)") : "Apasă pe Volum pentru a auzi ora")
+            b.setContentTitle("⏰ " + nextStr).setContentText(exModeEnabled ? ("Volum Jos: Cronometru (" + exDurationMinutes + "m) • Volum Sus: Ora") : "Volum Sus: Spune ora")
              .setWhen(nextAnnMs).setShowWhen(true).setUsesChronometer(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else if (batAlarmEnabled || lowBatAlarmEnabled) {
-            b.setContentTitle("🔋 Monitorizare baterie activă").setContentText("Prag sus: " + batTargetPercent + "% • Prag jos: " + lowBatTargetPercent + "%").setUsesChronometer(false);
+            b.setContentTitle("🔋 Monitorizare baterie activă").setContentText("Volum Sus: Spune ora • Volum Jos: Cronometru").setUsesChronometer(false);
         } else {
-            b.setContentTitle("⏱️ Cronometru pregătit: " + exDurationMinutes + " min").setContentText("Apasă pe Volum pentru Start / Stop").setUsesChronometer(false);
+            b.setContentTitle("⏱️ Cronometru pregătit: " + exDurationMinutes + " min").setContentText("Volum Jos: Start/Stop • Volum Sus: Ora").setUsesChronometer(false);
         }
         return b.build();
     }
 
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
-        if (exModeEnabled || isRunning) {
+        if (exModeEnabled || isRunning || batAlarmEnabled || lowBatAlarmEnabled) {
             mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
                 @Override public void onAdjustVolume(int direction) {
-                    if (direction != 0 && (exModeEnabled || isRunning)) handler.post(() -> toggleExercise());
+                    if (direction > 0) handler.post(() -> speakCurrentTimeNow());
+                    else if (direction < 0) handler.post(() -> toggleExercise());
                 }
             });
             mediaSession.setActive(true);
@@ -286,40 +316,42 @@ public class CeasService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(NOTIF_ID, buildLiveChronoNotif());
     }
+
+    public void speakCurrentTimeNow() {
+        long now = System.currentTimeMillis();
+        if (now - lastSpeakTimeMs < 600) return;
+        lastSpeakTimeMs = now;
+
+        Calendar cal = Calendar.getInstance();
+        int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE);
+        String txt = "Este ora " + h;
+        if (m == 0) txt += " fix";
+        else if (m == 1) txt += " și un minut";
+        else txt += " și " + m + " minute";
+        vibrateShort(80);
+        speakText(txt, 0.95f);
+    }
+
     public void toggleExercise() {
         long now = System.currentTimeMillis();
         if (now - lastToggleMs < 450) return;
         lastToggleMs = now;
 
-        if (!exModeEnabled) {
-            if (!isRunning) return;
-            Calendar cal = Calendar.getInstance();
-            int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE);
-            String txt = "Este ora " + h;
-            if ("full".equals(voiceMode)) {
-                if (m == 0) txt += " fix";
-                else if (m == 1) txt += " și un minut";
-                else txt += " și " + m + " minute";
-            }
-            vibrateShort(100);
-            speakText(txt, 0.95f);
-            return;
-        }
+        if (!exModeEnabled) return;
 
         if (!"idle".equals(exPhase)) {
             exPhase = "idle"; exEndTime = 0; exSetCount = 0; lastSpoken321 = -1;
-            vibrateShort(150);
-            playBeepTone();
+            vibrateShort(280);
+            playChronoStopSound();
         } else {
             exPhase = "work"; exSetCount = 1; lastSpoken321 = -1;
             exEndTime = now + Math.max(1, exDurationMinutes) * 60000L;
-            vibrateShort(150);
-            playBeepTone();
+            vibrateShort(120);
+            playChronoStartSound();
         }
         refreshNotifNow();
     }
-
-    private void tickSecond() {
+        private void tickSecond() {
         long nowMs = System.currentTimeMillis();
         Calendar cal = Calendar.getInstance();
         int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE), s = cal.get(Calendar.SECOND);
@@ -377,6 +409,7 @@ public class CeasService extends Service {
             }
         }
     }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -407,7 +440,7 @@ public class CeasService extends Service {
                 speakText(exDurationMinutes == 1 ? "Un minut" : exDurationMinutes + " minute", 1.05f);
                 refreshNotifNow();
             }
-                        @Override public boolean onMediaButtonEvent(Intent i) {
+            @Override public boolean onMediaButtonEvent(Intent i) {
                 if (!exModeEnabled && !isRunning) return super.onMediaButtonEvent(i);
                 KeyEvent ke = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
                 if (ke != null && ke.getAction() == KeyEvent.ACTION_DOWN && ke.getRepeatCount() == 0) {
@@ -423,8 +456,8 @@ public class CeasService extends Service {
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
         updateMediaSessionState();
-    }
-    @Override
+            }
+        @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
             if (mediaSession != null) mediaSession.setActive(false);
@@ -460,9 +493,14 @@ public class CeasService extends Service {
                 scheduleExactWakeAlarm(); refreshNotifNow();
             } else if (ACT_STOP.equals(act)) { isRunning = false; refreshNotifNow(); }
             else if (ACT_EX_TOGGLE.equals(act)) { toggleExercise(); }
+            else if (ACT_SPEAK_TIME.equals(act)) { speakCurrentTimeNow(); }
             else if (ACT_REFRESH.equals(act)) { refreshNotifNow(); }
             else if (ACT_ALARM_WAKE.equals(act)) { tickSecond(); }
-            else if (ACT_TEST_BAT.equals(act)) { triggerBatteryAlert(batTargetPercent, null); }
+            else if (ACT_TEST_BAT.equals(act)) {
+                Set<Integer> s = parsePctCsv(batChargeListCsv);
+                int samplePct = s.isEmpty() ? batTargetPercent : Collections.min(s);
+                triggerBatteryAlert(samplePct, null);
+            }
         }
         return START_STICKY;
     }
@@ -491,4 +529,3 @@ public class CeasService extends Service {
         super.onDestroy();
     }
 }
-

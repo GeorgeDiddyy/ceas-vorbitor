@@ -420,6 +420,7 @@ public class CeasService extends Service {
         }
         refreshNotifNow();
     }
+    private static long lastAnnounceEpochMs = 0L;
     private static boolean wasRunningBeforeNight = false;
     public static boolean autoScheduleEnabled = true;
     public static int autoStopMinuteOfDay = 22 * 60;
@@ -482,7 +483,7 @@ public class CeasService extends Service {
                 }
             }
         }
-    private static long lastAnnounceEpochMs = 0L;
+  
         
         if (isRunning) {
             Calendar cNow = Calendar.getInstance();

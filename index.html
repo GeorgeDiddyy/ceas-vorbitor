@@ -693,7 +693,9 @@
     }
   };
 
-  syncToCeasService();
+    try { syncToCeasService(); } catch (e) {}
+  setInterval(() => { try { syncFromService(); } catch (e) {} }, 250);
+    
 })();
 </script>                                               </script>
     

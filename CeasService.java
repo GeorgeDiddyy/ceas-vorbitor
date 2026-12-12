@@ -482,15 +482,16 @@ public class CeasService extends Service {
                 }
             }
         }
-
+    private static long lastAnnounceEpochMs = 0L;
+        
         if (isRunning) {
             Calendar cNow = Calendar.getInstance();
                         if (cNow.get(Calendar.SECOND) >= 55) { cNow.add(Calendar.MINUTE, 1); cNow.set(Calendar.SECOND, 0); }
             h = cNow.get(Calendar.HOUR_OF_DAY); m = cNow.get(Calendar.MINUTE); s = cNow.get(Calendar.SECOND);
 
             String key = h + ":" + m;
-            if (s <= 8 && activeHours[h] && isMinuteMatched(cal) && !key.equals(lastTriggeredKey)) {
-                lastTriggeredKey = key;
+            if ((nowMs - lastAnnounceEpochMs) > 45000L && s <= 8 && activeHours[h] && isMinuteMatched(cal) && !key.equals(lastTriggeredKey)) {
+                lastTriggeredKey = key;lastAnnounceEpochMs = nowMs;
                 if ("beep".equals(voiceMode)) playBeepTone();
                 else {
                     String txt = "Este ora " + h;

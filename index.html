@@ -101,6 +101,22 @@
             <button class="small-action-btn" onclick="setAllHours(false)">Debifează toate</button>
         </div>
         <div class="hours-grid" id="hoursGrid"></div>
+          <div class="low-bat-box">
+            <div class="bat-header" style="margin-bottom:6px;">
+                <span style="font-size:0.9rem;color:#ccc;font-weight:bold;">⏰ Programare automată ON/OFF:</span>
+                <button id="schedToggleBtn" class="bat-toggle on" onclick="toggleAutoSched()">ON</button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <div style="flex:1;">
+                    <small style="color:#aaa;display:block;margin-bottom:4px;">🌙 Oprire la:</small>
+                    <input type="time" id="autoStopTime" class="bat-field" style="margin-top:0;" value="22:00" onchange="saveSettings()">
+                </div>
+                <div style="flex:1;">
+                    <small style="color:#aaa;display:block;margin-bottom:4px;">☀️ Pornire la:</small>
+                    <input type="time" id="autoStartTime" class="bat-field" style="margin-top:0;" value="07:00" onchange="saveSettings()">
+                </div>
+            </div>
+          </div>
     </div>
         <div class="card">
         <div class="bat-header">
@@ -560,5 +576,126 @@
     loadSettings();
     setInterval(syncFromService, 500);
 </script>
+    <script>
+(function(){
+  let autoSchedEnabled = true;
+
+  function timeStrToMins(str, fallback) {
+    if (!str || !str.includes(':')) return fallback;
+    const p = str.split(':');
+    const h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+    return (isNaN(h) || isNaN(m)) ? fallback : (h * 60 + m);
+  }
+
+  function updateSchedBtnUI() {
+    const b = document.getElementById('schedToggleBtn');
+    if (!b) return;
+    b.textContent = autoSchedEnabled ? 'ON' : 'OFF';
+    b.className = 'bat-toggle ' + (autoSchedEnabled ? 'on' : 'off');
+  }
+
+  window.toggleAutoSched = function() {
+    autoSchedEnabled = !autoSchedEnabled;
+    updateSchedBtnUI();
+    saveSettings();
+    if (window.AndroidCeas && window.AndroidCeas.refreshService) window.AndroidCeas.refreshService();
+  };
+
+  // Încarcă orele salvate la deschidere
+  try {
+    const sc = JSON.parse(localStorage.getItem('ceas_custom_sched_v1') || 'null');
+    if (sc) {
+      if (sc.enabled !== undefined) autoSchedEnabled = !!sc.enabled;
+      if (sc.stop) document.getElementById('autoStopTime').value = sc.stop;
+      if (sc.start) document.getElementById('autoStartTime').value = sc.start;
+    }
+  } catch (e) {}
+  updateSchedBtnUI();
+
+  // Extinde syncToCeasService ca să trimită și orele alese de tine către CeasService.java
+  const _origSync = syncToCeasService;
+  syncToCeasService = function() {
+    const stopStr = (document.getElementById('autoStopTime') || {}).value || '22:00';
+    const startStr = (document.getElementById('autoStartTime') || {}).value || '07:00';
+    try {
+      localStorage.setItem('ceas_custom_sched_v1', JSON.stringify({
+        enabled: autoSchedEnabled,
+        stop: stopStr,
+        start: startStr
+      }));
+    } catch (e) {}
+
+    if (!window.AndroidCeas || !window.AndroidCeas.syncConfig) return;
+    const checkedRadio = document.querySelector('input[name="mode"]:checked');
+    const mode = checkedRadio ? checkedRadio.value : 'full';
+    const hoursCsv = activeHours.map(v => v ? '1' : '0').join(',');
+    const batSound = document.getElementById('batSoundSelect').value || 'triple_beep';
+    const batTxt = document.getElementById('batCustomInput').value || 'Bateria e la {pct}%';
+    const chargeCsv = selectedChargePcts.join(',');
+    const dischargeCsv = selectedDischargePcts.join(',');
+
+    window.AndroidCeas.syncConfig(
+      intervalMinutes, startEpochMinute, mode, appVolume, hoursCsv,
+      exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled,
+      batAlertEnabled, chargeCsv, batSound, batTxt,
+      lowBatAlertEnabled, dischargeCsv,
+      autoSchedEnabled, timeStrToMins(stopStr, 1320), timeStrToMins(startStr, 420)
+    );
+  };
+
+  // Folosește orele alese de tine în verificarea automată ON/OFF
+  const _origSyncFromSvc = syncFromService;
+  syncFromService = function() {
+    const now = new Date();
+    const stopStr = (document.getElementById('autoStopTime') || {}).value || '22:00';
+    const startStr = (document.getElementById('autoStartTime') || {}).value || '07:00';
+    const stopMin = timeStrToMins(stopStr, 1320);
+    const startMin = timeStrToMins(startStr, 420);
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+
+    let isQuiet = false;
+    if (autoSchedEnabled && stopMin !== startMin) {
+      isQuiet = (stopMin < startMin)
+        ? (nowMin >= stopMin && nowMin < startMin)
+        : (nowMin >= stopMin || nowMin < startMin);
+    }
+
+    if (isQuiet && isRunning) {
+      localStorage.setItem('ceas_auto_resume_morning', '1');
+      applyRunningState(false);
+    } else if (!isQuiet && !isRunning && localStorage.getItem('ceas_auto_resume_morning') === '1') {
+      localStorage.removeItem('ceas_auto_resume_morning');
+      applyRunningState(true);
+      saveSettings();
+    }
+
+    // Rulează restul actualizării ecranului fără condiția fixă 22-07
+    document.getElementById('clock').textContent = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
+    updateCountdown(now);
+    if (window.AndroidCeas && window.AndroidCeas.getServiceState) {
+      const st = window.AndroidCeas.getServiceState().split('|');
+      const phase = st.at(1), rem = parseInt(st.at(2), 10) || 0, setC = st.at(3) || '1', svcMin = parseInt(st.at(4), 10);
+      if (!isNaN(svcMin) && svcMin !== exDurationMinutes) {
+        exDurationMinutes = svcMin;
+        document.getElementById('exMinutesInput').value = exDurationMinutes;
+      }
+      const disp = document.getElementById('exCountdownDisplay');
+      if (phase === 'idle') {
+        disp.style.color = 'var(--accent)';
+        disp.textContent = 'Pregătit (' + String(exDurationMinutes).padStart(2, '0') + ':00)';
+        document.getElementById('exManualBtn').textContent = '▶ Start Cronometru';
+      } else {
+        const tStr = String(Math.floor(rem / 60)).padStart(2, '0') + ':' + String(rem % 60).padStart(2, '0');
+        disp.style.color = (phase === 'work') ? 'var(--accent)' : 'var(--warn)';
+        disp.textContent = (phase === 'work' ? (exLoopEnabled ? '💪 Seria ' + setC + ': ' : '💪 ') : '😮‍💨 Pauză: ') + tStr;
+        document.getElementById('exManualBtn').textContent = '⏹ Oprește Cronometrul';
+      }
+    }
+  };
+
+  syncToCeasService();
+})();
+</script>                                               </script>
+    
 </body>
 </html>

@@ -65,10 +65,12 @@ jobs:
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().addJavascriptInterface(new Object() {
                           @JavascriptInterface
-                          public void syncConfig(int interval, int startEpoch, String mode, float vol, String hoursCsv,
+                                                    public void syncConfig(int interval, int startEpoch, String mode, float vol, String hoursCsv,
                                                  boolean exEnabled, int exMin, boolean exLoop, int exRest, boolean ex321,
                                                  boolean batEn, String batChargeCsv, String batSound, String batTxt,
-                                                 boolean lowBatEn, String batDischargeCsv) {
+                                                 boolean lowBatEn, String batDischargeCsv,
+                                                 boolean schedEn, int stopMinDay, int startMinDay) {
+
                               CeasService.intervalMinutes = interval;
                               CeasService.startEpochMinute = startEpoch;
                               CeasService.voiceMode = mode;
@@ -86,6 +88,9 @@ jobs:
                               CeasService.batCustomText = batTxt;
                               CeasService.lowBatAlarmEnabled = lowBatEn;
                               CeasService.batDischargeListCsv = batDischargeCsv;
+                                             CeasService.autoScheduleEnabled = schedEn;
+                              CeasService.autoStopMinuteOfDay = stopMinDay;
+                              CeasService.autoStartMinuteOfDay = startMinDay;
                               sendSvc(CeasService.ACT_REFRESH);
                           }
                           @JavascriptInterface

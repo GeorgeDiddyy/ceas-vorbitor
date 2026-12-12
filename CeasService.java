@@ -287,7 +287,8 @@ public class CeasService extends Service {
 
     private boolean isMinuteMatched(Calendar cal) {
         int m = cal.get(Calendar.MINUTE);
-        if (intervalMinutes == 60) return m == 0;
+                if (intervalMinutes == 60 || intervalMinutes == 30 || intervalMinutes == 15) return (m % intervalMinutes) == 0;
+
         int epochMin = (int) (cal.getTimeInMillis() / 60000L);
         return ((epochMin - startEpochMinute) % intervalMinutes) == 0;
     }
@@ -491,8 +492,9 @@ public class CeasService extends Service {
             h = cNow.get(Calendar.HOUR_OF_DAY); m = cNow.get(Calendar.MINUTE); s = cNow.get(Calendar.SECOND);
 
             String key = h + ":" + m;
-            if ((nowMs - lastAnnounceEpochMs) > 45000L && s <= 8 && activeHours[h] && isMinuteMatched(cal) && !key.equals(lastTriggeredKey)) {
-                lastTriggeredKey = key;lastAnnounceEpochMs = nowMs;
+                        if (s <= 5 && activeHours[h] && isMinuteMatched(cNow) && !key.equals(lastTriggeredKey)) {
+                lastTriggeredKey = key;
+
                 if ("beep".equals(voiceMode)) playBeepTone();
                 else {
                     String txt = "Este ora " + h;

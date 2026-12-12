@@ -519,6 +519,16 @@
     }
     function syncFromService() {
         const now = new Date();
+        const hNow = now.getHours();
+        const isNight = (hNow >= 22 || hNow < 7);
+        if (isNight && isRunning) {
+            localStorage.setItem('ceas_auto_resume_morning', '1');
+            applyRunningState(false);
+        } else if (!isNight && !isRunning && localStorage.getItem('ceas_auto_resume_morning') === '1') {
+            localStorage.removeItem('ceas_auto_resume_morning');
+            applyRunningState(true);
+            saveSettings();
+        }
         document.getElementById('clock').textContent = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
         updateCountdown(now);
         if (window.AndroidCeas && window.AndroidCeas.getServiceState) {

@@ -56,7 +56,8 @@ public class CeasService extends Service {
     private int lastSpoken321 = -1;
     private long lastToggleMs = 0;
     private long lastSpeakTimeMs = 0;
-
+    private boolean ttsReady = false;
+    
     private static final String CHANNEL_ID = "ceas_live_silent_v8";
     private static final int NOTIF_ID = 2026;
     public static final String ACT_START = "com.ceas.vorbitor.START";
@@ -66,15 +67,48 @@ public class CeasService extends Service {
     public static final String ACT_REFRESH = "com.ceas.vorbitor.REFRESH";
     public static final String ACT_ALARM_WAKE = "com.ceas.vorbitor.ALARM_WAKE";
     public static final String ACT_TEST_BAT = "com.ceas.vorbitor.TEST_BAT";
-       private void speakText(String txt, float rate) {
-        if (volume <= 0f || tts == null || txt == null || txt.trim().isEmpty()) return;
-        try {
-            tts.setSpeechRate(rate);
-            Bundle p = new Bundle();
-            p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
-            tts.speak(txt, TextToSpeech.QUEUE_FLUSH, p, "ceas_msg");
-        } catch (Exception ignored) {}
+           private void initTtsIfNeeded(Runnable onReady) {
+        if (tts != null && ttsReady) {
+            if (onReady != null) onReady.run();
+            return;
+        }
+        try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception ignored) {}
+        ttsReady = false;
+        tts = new TextToSpeech(getApplicationContext(), st -> {
+            if (st == TextToSpeech.SUCCESS) {
+                tts.setLanguage(new Locale("ro", "RO"));
+                tts.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+                ttsReady = true;
+                if (onReady != null) onReady.run();
+            }
+        });
     }
+
+    private void speakText(String txt, float rate) {
+        if (volume <= 0f || txt == null || txt.trim().isEmpty()) return;
+        initTtsIfNeeded(() -> {
+            try {
+                tts.setSpeechRate(rate);
+                Bundle p = new Bundle();
+                p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
+                int res = tts.speak(txt, TextToSpeech.QUEUE_FLUSH, p, "ceas_msg_" + System.currentTimeMillis());
+                if (res == TextToSpeech.ERROR) {
+                    ttsReady = false;
+                    initTtsIfNeeded(() -> {
+                        try {
+                            tts.setSpeechRate(rate);
+                            tts.speak(txt, TextToSpeech.QUEUE_FLUSH, p, "ceas_retry");
+                        } catch (Exception ignored) {}
+                    });
+                }
+            } catch (Exception ignored) { ttsReady = false; }
+        });
+    }
+
+    
 
     private void vibrateShort(int ms) {
         try {
@@ -416,7 +450,8 @@ public class CeasService extends Service {
         for (int i = 8; i <= 22; i++) activeHours[i] = true;
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) { wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CeasVorbitor::ServiceLock"); wakeLock.acquire(); }
-        tts = new TextToSpeech(this, st -> { if (st == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("ro", "RO")); });
+                initTtsIfNeeded(null);
+
 
         batteryReceiver = new BroadcastReceiver() { @Override public void onReceive(Context context, Intent intent) { handleBatteryIntent(intent); } };
         Intent stickyBat = registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));

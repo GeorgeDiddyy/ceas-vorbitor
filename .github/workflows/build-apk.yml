@@ -91,7 +91,8 @@ jobs:
                                              CeasService.autoScheduleEnabled = schedEn;
                               CeasService.autoStopMinuteOfDay = stopMinDay;
                               CeasService.autoStartMinuteOfDay = startMinDay;
-                              sendSvc(CeasService.ACT_REFRESH);
+                                                            if (CeasService.isRunning) sendSvc(CeasService.ACT_REFRESH);
+                                                            
                           }
                           @JavascriptInterface
                           public void saveBatCustomAudio(String base64Data) {
@@ -123,7 +124,8 @@ jobs:
 
               @Override
               public boolean dispatchKeyEvent(KeyEvent e) {
-                  if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
+                      if (!CeasService.isRunning) return super.dispatchKeyEvent(e);
+                      if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
                       if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_SPEAK_TIME);
                       return true;
                   }

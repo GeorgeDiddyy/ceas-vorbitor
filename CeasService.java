@@ -206,7 +206,11 @@ public class CeasService extends Service {
         }
         handler.postDelayed(() -> speakText(finalMsg, 0.98f), delayMs);
     }
-
+    private boolean isQuietNightHour() {
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        return (h >= 22 || h < 7);
+    }
+    
     private Set<Integer> parsePctCsv(String csv) {
         Set<Integer> set = new HashSet<>();
         if (csv == null || csv.trim().isEmpty()) return set;
@@ -385,7 +389,24 @@ public class CeasService extends Service {
         }
         refreshNotifNow();
     }
-        private void tickSecond() {
+    private static boolean wasRunningBeforeNight = false;
+
+    private void tickSecond() {
+           if (isQuietNightHour()) {
+            if (isRunning) {
+                wasRunningBeforeNight = true;
+                isRunning = false;
+                refreshNotifNow();
+            }
+            return;
+        } else if (wasRunningBeforeNight && !isRunning) {
+            wasRunningBeforeNight = false;
+            isRunning = true;
+            Calendar c = Calendar.getInstance();
+            lastTriggeredKey = c.get(Calendar.HOUR_OF_DAY) + ":" + c.get(Calendar.MINUTE);
+            scheduleExactWakeAlarm();
+            refreshNotifNow();
+           }
         long nowMs = System.currentTimeMillis();
         Calendar cal = Calendar.getInstance();
         int h = cal.get(Calendar.HOUR_OF_DAY), m = cal.get(Calendar.MINUTE), s = cal.get(Calendar.SECOND);

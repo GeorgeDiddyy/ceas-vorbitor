@@ -206,10 +206,18 @@ public class CeasService extends Service {
         }
         handler.postDelayed(() -> speakText(finalMsg, 0.98f), delayMs);
     }
-    private boolean isQuietNightHour() {
-        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        return (h >= 22 || h < 7);
+        private boolean isQuietNightHour() {
+        if (!autoScheduleEnabled) return false;
+        Calendar c = Calendar.getInstance();
+        int nowMin = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
+        if (autoStopMinuteOfDay == autoStartMinuteOfDay) return false;
+        if (autoStopMinuteOfDay < autoStartMinuteOfDay) {
+            return (nowMin >= autoStopMinuteOfDay && nowMin < autoStartMinuteOfDay);
+        } else {
+            return (nowMin >= autoStopMinuteOfDay || nowMin < autoStartMinuteOfDay);
+        }
     }
+
     
     private Set<Integer> parsePctCsv(String csv) {
         Set<Integer> set = new HashSet<>();
@@ -390,7 +398,10 @@ public class CeasService extends Service {
         refreshNotifNow();
     }
     private static boolean wasRunningBeforeNight = false;
-
+    public static boolean autoScheduleEnabled = true;
+    public static int autoStopMinuteOfDay = 22 * 60;
+    public static int autoStartMinuteOfDay = 7 * 60;
+    
     private void tickSecond() {
            if (isQuietNightHour()) {
             if (isRunning) {

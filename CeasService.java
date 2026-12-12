@@ -217,7 +217,30 @@ public class CeasService extends Service {
             return (nowMin >= autoStopMinuteOfDay || nowMin < autoStartMinuteOfDay);
         }
     }
+    private void scheduleAutoStartWakeAlarm() {
+        if (!autoScheduleEnabled || autoStopMinuteOfDay == autoStartMinuteOfDay) return;
+        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+        if (am == null) return;
+        Calendar wake = Calendar.getInstance();
+        int nowMin = wake.get(Calendar.HOUR_OF_DAY) * 60 + wake.get(Calendar.MINUTE);
+        wake.set(Calendar.HOUR_OF_DAY, autoStartMinuteOfDay / 60);
+        wake.set(Calendar.MINUTE, autoStartMinuteOfDay % 60);
+        wake.set(Calendar.SECOND, 0);
+        wake.set(Calendar.MILLISECOND, 0);
+        if (nowMin >= autoStartMinuteOfDay) wake.add(Calendar.DAY_OF_MONTH, 1);
 
+        Intent i = new Intent(this, CeasService.class);
+        i.setAction(ACT_START);
+        PendingIntent pi = PendingIntent.getService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
+            }
+        } catch (Exception ignored) {}
+    }
+    
     
     private Set<Integer> parsePctCsv(String csv) {
         Set<Integer> set = new HashSet<>();
@@ -403,14 +426,18 @@ public class CeasService extends Service {
     public static int autoStartMinuteOfDay = 7 * 60;
     
     private void tickSecond() {
-           if (isQuietNightHour()) {
+                   if (isQuietNightHour()) {
             if (isRunning) {
                 wasRunningBeforeNight = true;
                 isRunning = false;
-                refreshNotifNow();
+                scheduleAutoStartWakeAlarm();
+                stopForeground(true);
+                stopSelf();
             }
             return;
-        } else if (wasRunningBeforeNight && !isRunning) {
+               } else if (wasRunningBeforeNight && !isRunning) {
+    
+
             wasRunningBeforeNight = false;
             isRunning = true;
             Calendar c = Calendar.getInstance();
@@ -562,7 +589,8 @@ public class CeasService extends Service {
                 isRunning = true; Calendar c = Calendar.getInstance();
                 lastTriggeredKey = c.get(Calendar.HOUR_OF_DAY) + ":" + c.get(Calendar.MINUTE);
                 scheduleExactWakeAlarm(); refreshNotifNow();
-            } else if (ACT_STOP.equals(act)) { isRunning = false; refreshNotifNow(); }
+                    } else if (ACT_STOP.equals(act)) { isRunning = false; scheduleAutoStartWakeAlarm(); stopForeground(true); stopSelf(); return START_NOT_STICKY; }
+
             else if (ACT_EX_TOGGLE.equals(act)) { toggleExercise(); }
             else if (ACT_SPEAK_TIME.equals(act)) { speakCurrentTimeNow(); }
             else if (ACT_REFRESH.equals(act)) { refreshNotifNow(); }
@@ -578,7 +606,8 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning || batAlarmEnabled || lowBatAlarmEnabled || (exModeEnabled && !"idle".equals(exPhase))) {
+                if (isRunning) {
+
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
             PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);

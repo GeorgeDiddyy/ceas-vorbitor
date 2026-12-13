@@ -366,7 +366,8 @@ public class CeasService extends Service {
 
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
-        if (exModeEnabled || isRunning || batAlarmEnabled || lowBatAlarmEnabled) {
+                if (isRunning) {
+
             mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
                 @Override public void onAdjustVolume(int direction) {
                     if (direction > 0) handler.post(() -> speakCurrentTimeNow());

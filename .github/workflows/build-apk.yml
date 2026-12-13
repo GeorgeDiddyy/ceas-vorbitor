@@ -109,15 +109,29 @@ jobs:
                               } catch (Exception ignored) {}
                           }
                           @JavascriptInterface public void testBatteryAlarm() { sendSvc(CeasService.ACT_TEST_BAT); }
-                          @JavascriptInterface public void startClockService() { CeasService.isRunning = true; sendSvc(CeasService.ACT_START); }
-                          @JavascriptInterface public void stopClockService() { CeasService.isRunning = false; sendSvc(CeasService.ACT_STOP); }
+                                                    @JavascriptInterface public void startClockService() {
+                              CeasService.isRunning = true;
+                              getSharedPreferences("ceas_prefs", MODE_PRIVATE).edit().putBoolean("user_running", true).apply();
+                              sendSvc(CeasService.ACT_START);
+                          }
+                          @JavascriptInterface public void stopClockService() {
+                              CeasService.isRunning = false;
+                              getSharedPreferences("ceas_prefs", MODE_PRIVATE).edit().putBoolean("user_running", false).apply();
+                              sendSvc(CeasService.ACT_STOP);
+                          }
                           @JavascriptInterface public void toggleExService() { sendSvc(CeasService.ACT_EX_TOGGLE); }
                           @JavascriptInterface public void speakTimeNow() { sendSvc(CeasService.ACT_SPEAK_TIME); }
                           @JavascriptInterface public void refreshService() { sendSvc(CeasService.ACT_REFRESH); }
                           @JavascriptInterface public String getServiceState() {
+                              boolean savedRun = getSharedPreferences("ceas_prefs", MODE_PRIVATE).getBoolean("user_running", false);
+                              if (savedRun && !CeasService.isRunning) {
+                                  CeasService.isRunning = true;
+                                  sendSvc(CeasService.ACT_START);
+                              }
                               long rem = (!"idle".equals(CeasService.exPhase)) ? Math.max(0, (CeasService.exEndTime - System.currentTimeMillis()) / 1000L) : 0;
                               return (CeasService.isRunning ? "1" : "0") + "|" + CeasService.exPhase + "|" + rem + "|" + CeasService.exSetCount + "|" + CeasService.exDurationMinutes;
                           }
+                          
                       }, "AndroidCeas");
                   }
               }

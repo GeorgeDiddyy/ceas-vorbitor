@@ -627,7 +627,8 @@
     }
   } catch (e) {}
   updateSchedBtnUI();
-
+    try { syncFromService(); } catch (e) {}
+    
   // Extinde syncToCeasService ca să trimită și orele alese de tine către CeasService.java
   const _origSync = syncToCeasService;
   syncToCeasService = function() {

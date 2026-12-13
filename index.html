@@ -673,7 +673,14 @@
     document.getElementById('clock').textContent = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
     updateCountdown(now);
     if (window.AndroidCeas && window.AndroidCeas.getServiceState) {
-      const st = window.AndroidCeas.getServiceState().split('|');
+      const st = window.AndroidCeas.getServiceState().split('|');      const svcRunning = (st.at(0) === '1');
+      if (svcRunning && !isRunning) {
+        isRunning = true;
+        const pBtn = document.getElementById('powerBtn');
+        if (pBtn) { pBtn.textContent = 'PORNIT (Apasă pentru OFF)'; pBtn.className = 'power-btn on'; }
+        try { saveSettings(); } catch (e) {}
+      }
+        
       const phase = st.at(1), rem = parseInt(st.at(2), 10) || 0, setC = st.at(3) || '1', svcMin = parseInt(st.at(4), 10);
       if (!isNaN(svcMin) && svcMin !== exDurationMinutes) {
         exDurationMinutes = svcMin;

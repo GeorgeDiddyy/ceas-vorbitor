@@ -231,14 +231,19 @@ public class CeasService extends Service {
 
         Intent i = new Intent(this, CeasService.class);
         i.setAction(ACT_START);
-        PendingIntent pi = PendingIntent.getService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            ? PendingIntent.getForegroundService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+            : PendingIntent.getService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent showPi = PendingIntent.getActivity(this, 8898, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(wake.getTimeInMillis(), showPi), pi);
             } else {
                 am.setExact(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
             }
         } catch (Exception ignored) {}
+    }
+    
     }
     
     
@@ -561,7 +566,11 @@ public class CeasService extends Service {
             }
         @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
+          if (intent != null && ACT_START.equals(intent.getAction())) {
+            isRunning = true;
+            wasRunningBeforeNight = false;
+          }
+            if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true); stopSelf(); return START_NOT_STICKY;
         }

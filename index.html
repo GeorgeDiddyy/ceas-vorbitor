@@ -106,16 +106,23 @@
                 <span style="font-size:0.9rem;color:#ccc;font-weight:bold;">⏰ Programare automată ON/OFF:</span>
                 <button id="schedToggleBtn" class="bat-toggle on" onclick="toggleAutoSched()">ON</button>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;">
-                <div style="flex:1;">
-                    <small style="color:#aaa;display:block;margin-bottom:4px;">🌙 Oprire la:</small>
-                    <input type="time" id="autoStopTime" class="bat-field" style="margin-top:0;" value="22:00" onchange="saveSettings()">
-                </div>
-                <div style="flex:1;">
-                    <small style="color:#aaa;display:block;margin-bottom:4px;">☀️ Pornire la:</small>
-                    <input type="time" id="autoStartTime" class="bat-field" style="margin-top:0;" value="07:00" onchange="saveSettings()">
-                </div>
-            </div>
+                    <div style="display:flex;gap:8px;margin-bottom:8px;">
+                        <div style="flex:1;">
+                            <small style="color:#aaa;display:block;margin-bottom:4px;">🌙 Oprire la:</small>
+                            <input type="time" id="autoStopInput" value="22:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:8px;">
+                        <div style="flex:1;">
+                            <small style="color:#aaa;display:block;margin-bottom:4px;">☀️ Pornire L–V:</small>
+                            <input type="time" id="autoStartInput" value="07:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
+                        </div>
+                        <div style="flex:1;">
+                            <small style="color:#aaa;display:block;margin-bottom:4px;">🏖️ Pornire S–D:</small>
+                            <input type="time" id="autoStartWeekendInput" value="08:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
+                        </div>
+                    </div>
+
           </div>
     </div>
         <div class="card">
@@ -535,8 +542,15 @@
     }
     function syncFromService() {
         const now = new Date();
-        const hNow = now.getHours();
-        const isNight = (hNow >= 22 || hNow < 7);
+        const nowMin = now.getHours() * 60 + now.getMinutes();
+        const isWknd = (now.getDay() === 0 || now.getDay() === 6);
+        const stopParts = ((document.getElementById('autoStopInput') || {}).value || '22:00').split(':');
+        const startStr = isWknd ? ((document.getElementById('autoStartWeekendInput') || {}).value || '08:00') : ((document.getElementById('autoStartInput') || {}).value || '07:00');
+        const startParts = startStr.split(':');
+        const stopMin = parseInt(stopParts.at(0), 10) * 60 + parseInt(stopParts.at(1), 10);
+        const startMin = parseInt(startParts.at(0), 10) * 60 + parseInt(startParts.at(1), 10);
+        const isNight = (stopMin > startMin) ? (nowMin >= stopMin || nowMin < startMin) : (nowMin >= stopMin && nowMin < startMin);
+
         if (isNight && isRunning) {
             localStorage.setItem('ceas_auto_resume_morning', '1');
             applyRunningState(false);
@@ -608,6 +622,8 @@
       if (sc.enabled !== undefined) autoSchedEnabled = !!sc.enabled;
       if (sc.stop) document.getElementById('autoStopTime').value = sc.stop;
       if (sc.start) document.getElementById('autoStartTime').value = sc.start;
+                    if (sc.startWknd && document.getElementById('autoStartWeekendInput')) document.getElementById('autoStartWeekendInput').value = sc.startWknd;
+        
     }
   } catch (e) {}
   updateSchedBtnUI();
@@ -615,15 +631,24 @@
   // Extinde syncToCeasService ca să trimită și orele alese de tine către CeasService.java
   const _origSync = syncToCeasService;
   syncToCeasService = function() {
-    const stopStr = (document.getElementById('autoStopTime') || {}).value || '22:00';
-    const startStr = (document.getElementById('autoStartTime') || {}).value || '07:00';
-    try {
-      localStorage.setItem('ceas_custom_sched_v1', JSON.stringify({
-        enabled: autoSchedEnabled,
-        stop: stopStr,
-        start: startStr
-      }));
-    } catch (e) {}
+        const stopStr = (document.getElementById('autoStopInput') || {}).value || '22:00';
+        const startWeekdayStr = (document.getElementById('autoStartInput') || {}).value || '07:00';
+        const startWkndStr = (document.getElementById('autoStartWeekendInput') || {}).value || '08:00';
+        const nowD = new Date();
+        const stopP = stopStr.split(':');
+        const stopM = parseInt(stopP.at(0), 10) * 60 + parseInt(stopP.at(1), 10);
+        const nowM = nowD.getHours() * 60 + nowD.getMinutes();
+        const targetD = new Date(nowD.getTime() + (nowM >= stopM ? 86400000 : 0));
+        const startStr = (targetD.getDay() === 0 || targetD.getDay() === 6) ? startWkndStr : startWeekdayStr;
+        try {
+            localStorage.setItem('ceas_custom_sched', JSON.stringify({
+                enabled: autoSchedEnabled,
+                stop: stopStr,
+                start: startWeekdayStr,
+                startWknd: startWkndStr
+            }));
+        } catch (e) {}
+
 
     if (!window.AndroidCeas || !window.AndroidCeas.syncConfig) return;
     const checkedRadio = document.querySelector('input[name="mode"]:checked');

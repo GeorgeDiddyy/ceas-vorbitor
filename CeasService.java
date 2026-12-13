@@ -493,11 +493,11 @@ public class CeasService extends Service {
         
         if (isRunning) {
             Calendar cNow = Calendar.getInstance();
-                        if (cNow.get(Calendar.SECOND) >= 55) { cNow.add(Calendar.MINUTE, 1); cNow.set(Calendar.SECOND, 0); }
+                        
             h = cNow.get(Calendar.HOUR_OF_DAY); m = cNow.get(Calendar.MINUTE); s = cNow.get(Calendar.SECOND);
 
             String key = h + ":" + m;
-                        if (s <= 5 && activeHours[h] && isMinuteMatched(cNow) && !key.equals(lastTriggeredKey)) {
+                        if (s <= 2 && activeHours[h] && isMinuteMatched(cNow) && !key.equals(lastTriggeredKey)) {
                 lastTriggeredKey = key;
 
                 if ("beep".equals(voiceMode)) playBeepTone();

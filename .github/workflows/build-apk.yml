@@ -94,6 +94,12 @@ jobs:
                                                             if (CeasService.isRunning) sendSvc(CeasService.ACT_REFRESH);
                                                             
                           }
+                                          @JavascriptInterface public void syncDualEx(int min1, int min2, boolean voiceDur) {
+                    CeasService.exDurationMinutes = Math.max(1, min1);
+                    CeasService.exDurationMinutes2 = Math.max(1, min2);
+                    CeasService.exVoiceDurationEnabled = voiceDur;
+                }
+                
                           @JavascriptInterface
                           public void saveBatCustomAudio(String base64Data) {
                               try {

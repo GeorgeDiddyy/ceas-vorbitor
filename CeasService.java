@@ -36,7 +36,11 @@ public class CeasService extends Service {
     private MediaPlayer customMediaPlayer;
 
     public static boolean exModeEnabled = true;
-    public static int exDurationMinutes = 2;
+    public static int exDurationMinutes = 5;
+        public static int exDurationMinutes2 = 3;
+    public static boolean exVoiceDurationEnabled = true;
+    public static int activeExMinutes = 5;
+    
     public static boolean exLoopEnabled = false;
     public static int exRestSeconds = 30;
     public static boolean exVoice321Enabled = true;
@@ -412,25 +416,53 @@ public class CeasService extends Service {
         speakText(txt, 0.95f);
     }
 
+    private Runnable singlePressExTask = null;
+
     public void toggleExercise() {
         long now = System.currentTimeMillis();
-        if (now - lastToggleMs < 450) return;
-        lastToggleMs = now;
-
         if (!exModeEnabled) return;
 
         if (!"idle".equals(exPhase)) {
+            if (singlePressExTask != null) { handler.removeCallbacks(singlePressExTask); singlePressExTask = null; }
+            if (now - lastToggleMs < 400) return;
+            lastToggleMs = now;
             exPhase = "idle"; exEndTime = 0; exSetCount = 0; lastSpoken321 = -1;
             vibrateShort(280);
             playChronoStopSound();
+            refreshNotifNow();
+            return;
+        }
+
+        if (singlePressExTask != null) {
+            handler.removeCallbacks(singlePressExTask);
+            singlePressExTask = null;
+            lastToggleMs = now;
+            startSpecificExercise(Math.max(1, exDurationMinutes2));
         } else {
-            exPhase = "work"; exSetCount = 1; lastSpoken321 = -1;
-            exEndTime = now + Math.max(1, exDurationMinutes) * 60000L;
-            vibrateShort(120);
-            playChronoStartSound();
+            lastToggleMs = now;
+            singlePressExTask = () -> {
+                singlePressExTask = null;
+                startSpecificExercise(Math.max(1, exDurationMinutes));
+            };
+            handler.postDelayed(singlePressExTask, 550);
+        }
+    }
+
+    private void startSpecificExercise(int mins) {
+        activeExMinutes = mins;
+        exPhase = "work";
+        exSetCount = 1;
+        lastSpoken321 = -1;
+        exEndTime = System.currentTimeMillis() + mins * 60000L;
+        vibrateShort(120);
+        playChronoStartSound();
+        if (exVoiceDurationEnabled) {
+            String msg = (mins == 1) ? "Un minut" : (mins + " minute");
+            handler.postDelayed(() -> speakText(msg, 1.0f), 450);
         }
         refreshNotifNow();
     }
+
     private static long lastAnnounceEpochMs = 0L;
     private static boolean wasRunningBeforeNight = false;
     public static boolean autoScheduleEnabled = true;
@@ -482,7 +514,7 @@ public class CeasService extends Service {
                     if (exLoopEnabled) { exPhase = "rest"; exEndTime = nowMs + exRestSeconds * 1000L; }
                     else { exPhase = "idle"; exEndTime = 0; }
                 } else {
-                    exPhase = "work"; exSetCount++; exEndTime = nowMs + Math.max(1, exDurationMinutes) * 60000L;
+                    exPhase = "work"; exSetCount++; exEndTime = nowMs + Math.max(1, activeExMinutes) * 60000L;
                     playTripleTone();
                 }
                 refreshNotifNow();

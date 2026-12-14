@@ -379,12 +379,12 @@ public class CeasService extends Service {
                 }
             });
             mediaSession.setActive(true);
-                                if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire();
+                                
                     
         } else {
             mediaSession.setPlaybackToLocal(new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
             mediaSession.setActive(false);
-                                if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+                                
                     
         }
     }

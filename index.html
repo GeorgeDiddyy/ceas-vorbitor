@@ -182,6 +182,23 @@
             </div>
             <button class="counter-btn" onclick="changeExerciseMinutes(1)">+</button>
         </div>
+                    <div class="counter-box" style="margin-top:8px;">
+                <button class="counter-btn" onclick="changeExMin2(-1)">−</button>
+                <div class="counter-value">
+                    <input type="number" id="exMinInput2" min="1" max="120" value="3" onchange="onExMin2Input(this.value)">
+                    <small>minute (2x Volum Jos: Ex. 2)</small>
+                </div>
+                <button class="counter-btn" onclick="changeExMin2(1)">+</button>
+            </div>
+            <div class="loop-box" style="margin-top:8px;">
+                <div class="loop-row">
+                    <label style="cursor:pointer;display:flex;align-items:center;gap:8px;font-weight:700;color:#e2e8f0;">
+                        <input type="checkbox" id="exVoiceDurCheck" checked onchange="onExVoiceDurToggle()" style="width:18px;height:18px;accent-color:#10b981;">
+                        🗣️ Spune vocal minutele la pornire
+                    </label>
+                </div>
+            </div>
+        
         <div class="loop-box">
             <div class="loop-row">
                 <label style="cursor:pointer;"><input type="checkbox" id="exLoopCheck" onchange="toggleExLoop()"> Buclă (pauză):</label>
@@ -364,8 +381,33 @@
         document.getElementById('exMinutesInput').value = exDurationMinutes;
         document.getElementById('exLoopCheck').checked = exLoopEnabled;
         document.getElementById('exRestLabel').textContent = (exRestSeconds < 60) ? (exRestSeconds + ' sec') : (Math.floor(exRestSeconds / 60) + ' min');
+                const el2 = document.getElementById('exMinInput2'); if (el2) el2.value = exDurationMinutes2;
+        const elV = document.getElementById('exVoiceDurCheck'); if (elV) elV.checked = exVoiceDurationEnabled;
+                if (window.AndroidCeas && window.AndroidCeas.syncDualEx) window.AndroidCeas.syncDualEx(exDurationMinutes, exDurationMinutes2, exVoiceDurationEnabled);
+        
+    }      let exDurationMinutes2 = parseInt(localStorage.getItem('cv_ex_min2') || '3', 10);
+    let exVoiceDurationEnabled = (localStorage.getItem('cv_ex_voice_dur') !== '0');
+    function changeExMin2(delta) {
+        exDurationMinutes2 = Math.max(1, Math.min(120, exDurationMinutes2 + delta));
+        localStorage.setItem('cv_ex_min2', String(exDurationMinutes2));
+        updateExerciseUI(); syncToCeasService();
     }
-    function toggleExerciseTimer() {
+    function onExMin2Input(val) {
+        let n = parseInt(val, 10);
+        exDurationMinutes2 = isNaN(n) ? 3 : Math.max(1, Math.min(120, n));
+        localStorage.setItem('cv_ex_min2', String(exDurationMinutes2));
+        updateExerciseUI(); syncToCeasService();
+    }
+    function onExVoiceDurToggle() {
+        const cb = document.getElementById('exVoiceDurCheck');
+        exVoiceDurationEnabled = cb ? cb.checked : true;
+        localStorage.setItem('cv_ex_voice_dur', exVoiceDurationEnabled ? '1' : '0');
+        syncToCeasService();
+    }
+        
+
+
+   function toggleExerciseTimer() {
         if (!exModeEnabled) return;
         syncToCeasService();
         if (window.AndroidCeas && window.AndroidCeas.toggleExService) {

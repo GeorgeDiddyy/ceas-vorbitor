@@ -71,7 +71,7 @@ public class CeasService extends Service {
     public static final String ACT_REFRESH = "com.ceas.vorbitor.REFRESH";
     public static final String ACT_ALARM_WAKE = "com.ceas.vorbitor.ALARM_WAKE";
     public static final String ACT_TEST_BAT = "com.ceas.vorbitor.TEST_BAT";
-       private void initTtsIfNeeded(Runnable onReady) {
+        private void initTtsIfNeeded(Runnable onReady) {
         if (tts != null && ttsReady) {
             if (onReady != null) onReady.run();
             return;
@@ -152,7 +152,7 @@ public class CeasService extends Service {
         handler.postDelayed(this::playBeepTone, 450);
         handler.postDelayed(this::playBeepTone, 900);
     }
-        private void playCustomBatFile(Runnable onDone) {
+       private void playCustomBatFile(Runnable onDone) {
         try {
             File f = new File(getFilesDir(), "bat_custom_alarm.audio");
             if (!f.exists() && batCustomAudioPath != null && !batCustomAudioPath.isEmpty()) f = new File(batCustomAudioPath);
@@ -379,7 +379,7 @@ public class CeasService extends Service {
     }
 
     private void refreshNotifNow() {
-        if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
+        if (isQuietNightHour() || (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled)) {
             exPhase = "idle"; exEndTime = 0; exSetCount = 0;
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true); stopSelf(); return;
@@ -464,9 +464,10 @@ public class CeasService extends Service {
                 wasRunningBeforeNight = true;
                 isRunning = false;
                 scheduleAutoStartWakeAlarm();
-                stopForeground(true);
-                stopSelf();
             }
+            exPhase = "idle"; exEndTime = 0; exSetCount = 0;
+            stopForeground(true);
+            stopSelf();
             return;
         } else if (wasRunningBeforeNight && !isRunning) {
             wasRunningBeforeNight = false;
@@ -579,6 +580,15 @@ public class CeasService extends Service {
             wasRunningBeforeNight = false;
             lastTriggeredKey = "";
         }
+        if (isQuietNightHour()) {
+            if (isRunning) {
+                wasRunningBeforeNight = true;
+                isRunning = false;
+                scheduleAutoStartWakeAlarm();
+            }
+            if (mediaSession != null) mediaSession.setActive(false);
+            stopForeground(true); stopSelf(); return START_NOT_STICKY;
+        }
         if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true); stopSelf(); return START_NOT_STICKY;
@@ -631,7 +641,7 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning) {
+        if (isRunning && !isQuietNightHour()) {
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
             PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);

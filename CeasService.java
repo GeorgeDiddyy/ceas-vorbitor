@@ -152,7 +152,7 @@ public class CeasService extends Service {
         handler.postDelayed(this::playBeepTone, 450);
         handler.postDelayed(this::playBeepTone, 900);
     }
-       private void playCustomBatFile(Runnable onDone) {
+        private void playCustomBatFile(Runnable onDone) {
         try {
             File f = new File(getFilesDir(), "bat_custom_alarm.audio");
             if (!f.exists() && batCustomAudioPath != null && !batCustomAudioPath.isEmpty()) f = new File(batCustomAudioPath);
@@ -527,7 +527,7 @@ public class CeasService extends Service {
         @Override
     public void onCreate() {
         super.onCreate();
-        for (int i = 8; i <= 22; i++) activeHours[i] = true;
+        for (int i = 7; i <= 22; i++) activeHours[i] = true;
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) { wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CeasVorbitor::ServiceLock"); wakeLock.acquire(); }
         initTtsIfNeeded(null);
@@ -577,6 +577,7 @@ public class CeasService extends Service {
         if (intent != null && ACT_START.equals(intent.getAction())) {
             isRunning = true;
             wasRunningBeforeNight = false;
+            lastTriggeredKey = "";
         }
         if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
             if (mediaSession != null) mediaSession.setActive(false);
@@ -607,9 +608,11 @@ public class CeasService extends Service {
         if (intent != null && intent.getAction() != null) {
             String act = intent.getAction();
             if (ACT_START.equals(act)) {
-                isRunning = true; Calendar c = Calendar.getInstance();
-                lastTriggeredKey = c.get(Calendar.HOUR_OF_DAY) + ":" + c.get(Calendar.MINUTE);
-                scheduleExactWakeAlarm(); refreshNotifNow();
+                isRunning = true;
+                lastTriggeredKey = "";
+                tickSecond();
+                scheduleExactWakeAlarm();
+                refreshNotifNow();
             } else if (ACT_STOP.equals(act)) {
                 isRunning = false; scheduleAutoStartWakeAlarm(); stopForeground(true); stopSelf(); return START_NOT_STICKY;
             }

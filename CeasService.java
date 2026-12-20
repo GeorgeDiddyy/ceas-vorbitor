@@ -416,6 +416,10 @@ public class CeasService extends Service {
                     holdDirection = 0;
                     volUpLongMode = false;
                     volDownLongMode = false;
+                                        if (volProvider != null) {
+                        try { volProvider.setCurrentVolume(getRealMusicVol()); } catch (Exception ignored) {}
+                                        }
+                    
                 }
             }
         };

@@ -699,6 +699,11 @@ public class CeasService extends Service {
             lastTriggeredKey = "";
         }
         if (isQuietNightHour()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, buildLiveChronoNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIF_ID, buildLiveChronoNotif());
+            }
             if (isRunning) {
                 wasRunningBeforeNight = true;
                 isRunning = false;
@@ -708,9 +713,15 @@ public class CeasService extends Service {
             stopForeground(true); stopSelf(); return START_NOT_STICKY;
         }
         if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, buildLiveChronoNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIF_ID, buildLiveChronoNotif());
+            }
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true); stopSelf(); return START_NOT_STICKY;
         }
+
         if (!keepAudio) {
             keepAudio = true;
             audioThread = new Thread(() -> {

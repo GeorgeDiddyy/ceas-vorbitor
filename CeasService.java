@@ -44,9 +44,19 @@ public class CeasService extends Service {
     public static boolean exLoopEnabled = false;
     public static int exRestSeconds = 30;
     public static boolean exVoice321Enabled = true;
+    public static boolean exUseCustomSound = false;
+    public static String exCustomAudioPath = "";
+    public static String clockCustomAudioPath = "";
+
     public static long exEndTime = 0;
     public static String exPhase = "idle";
     public static int exSetCount = 0;
+
+    private static boolean wasRunningBeforeNight = false;
+    public static boolean autoScheduleEnabled = true;
+    public static int autoStopMinuteOfDay = 22 * 60;
+    public static int autoStartWeekdayMinuteOfDay = 7 * 60;
+    public static int autoStartWeekendMinuteOfDay = 8 * 60;
 
     private PowerManager.WakeLock wakeLock;
     private TextToSpeech tts;
@@ -54,7 +64,7 @@ public class CeasService extends Service {
     private AudioTrack silentTrack;
     private Thread audioThread;
     private volatile boolean keepAudio = false;
-    private Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable ticker;
     private String lastTriggeredKey = "";
     private int lastSpoken321 = -1;
@@ -70,8 +80,11 @@ public class CeasService extends Service {
     public static final String ACT_SPEAK_TIME = "com.ceas.vorbitor.SPEAK_TIME";
     public static final String ACT_REFRESH = "com.ceas.vorbitor.REFRESH";
     public static final String ACT_ALARM_WAKE = "com.ceas.vorbitor.ALARM_WAKE";
+    public static final String ACT_MORNING_WAKE = "com.ceas.vorbitor.MORNING_WAKE";
     public static final String ACT_TEST_BAT = "com.ceas.vorbitor.TEST_BAT";
-        private void initTtsIfNeeded(Runnable onReady) {
+    public static final String ACT_TEST_CLOCK = "com.ceas.vorbitor.TEST_CLOCK";
+
+    private void initTtsIfNeeded(Runnable onReady) {
         if (tts != null && ttsReady) {
             if (onReady != null) onReady.run();
             return;
@@ -130,7 +143,7 @@ public class CeasService extends Service {
     private void playToneCode(int toneCode, int durMs) {
         if (volume <= 0f) return;
         try {
-            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_MUSIC, Math.round(volume * 100));
+            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_ALARM, Math.round(volume * 100));
             tg.startTone(toneCode, durMs);
             handler.postDelayed(tg::release, durMs + 80);
         } catch (Exception ignored) {}
@@ -152,23 +165,45 @@ public class CeasService extends Service {
         handler.postDelayed(this::playBeepTone, 450);
         handler.postDelayed(this::playBeepTone, 900);
     }
-       private void playCustomBatFile(Runnable onDone) {
+
+    private void playAudioFile(String internalName, String fallbackPath, Runnable fallbackAction, Runnable onDone) {
+        if (volume <= 0f) {
+            if (onDone != null) onDone.run();
+            return;
+        }
         try {
-            File f = new File(getFilesDir(), "bat_custom_alarm.audio");
-            if (!f.exists() && batCustomAudioPath != null && !batCustomAudioPath.isEmpty()) f = new File(batCustomAudioPath);
-            if (!f.exists()) { playTripleTone(); handler.postDelayed(onDone, 1350); return; }
-            if (customMediaPlayer != null) { try { customMediaPlayer.stop(); customMediaPlayer.release(); } catch (Exception ignored) {} }
+            File f = new File(getFilesDir(), internalName);
+            if (!f.exists() && fallbackPath != null && !fallbackPath.isEmpty()) f = new File(fallbackPath);
+            if (!f.exists()) {
+                if (fallbackAction != null) fallbackAction.run();
+                if (onDone != null) handler.postDelayed(onDone, 1350);
+                return;
+            }
+            if (customMediaPlayer != null) {
+                try { customMediaPlayer.stop(); customMediaPlayer.release(); } catch (Exception ignored) {}
+            }
             customMediaPlayer = new MediaPlayer();
-            customMediaPlayer.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            customMediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build());
             customMediaPlayer.setDataSource(f.getAbsolutePath());
             customMediaPlayer.setVolume(volume, volume);
-            customMediaPlayer.setOnCompletionListener(mp -> { try { mp.release(); } catch (Exception ignored) {} onDone.run(); });
-            customMediaPlayer.setOnErrorListener((mp, w, e) -> { try { mp.release(); } catch (Exception ignored) {} onDone.run(); return true; });
+            customMediaPlayer.setOnCompletionListener(mp -> {
+                try { mp.release(); } catch (Exception ignored) {}
+                if (onDone != null) onDone.run();
+            });
+            customMediaPlayer.setOnErrorListener((mp, w, e) -> {
+                try { mp.release(); } catch (Exception ignored) {}
+                if (fallbackAction != null) fallbackAction.run();
+                if (onDone != null) onDone.run();
+                return true;
+            });
             customMediaPlayer.prepare();
             customMediaPlayer.start();
         } catch (Exception e) {
-            playTripleTone();
-            handler.postDelayed(onDone, 1350);
+            if (fallbackAction != null) fallbackAction.run();
+            if (onDone != null) handler.postDelayed(onDone, 1350);
         }
     }
 
@@ -180,7 +215,7 @@ public class CeasService extends Service {
 
         vibrateDouble();
         if ("custom_file".equals(snd)) {
-            playCustomBatFile(() -> speakText(finalMsg, 0.98f));
+            playAudioFile("bat_custom_alarm.audio", batCustomAudioPath, this::playTripleTone, () -> speakText(finalMsg, 0.98f));
             return;
         } else if ("voice_only".equals(snd)) {
             delayMs = 50;
@@ -209,32 +244,47 @@ public class CeasService extends Service {
         handler.postDelayed(() -> speakText(finalMsg, 0.98f), delayMs);
     }
 
+    private int getStartMinuteForCalendar(Calendar cal) {
+        int dow = cal.get(Calendar.DAY_OF_WEEK);
+        boolean isWeekend = (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY);
+        return isWeekend ? autoStartWeekendMinuteOfDay : autoStartWeekdayMinuteOfDay;
+    }
+
     private boolean isQuietNightHour() {
         if (!autoScheduleEnabled) return false;
         Calendar c = Calendar.getInstance();
         int nowMin = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
-        if (autoStopMinuteOfDay == autoStartMinuteOfDay) return false;
-        if (autoStopMinuteOfDay < autoStartMinuteOfDay) {
-            return (nowMin >= autoStopMinuteOfDay && nowMin < autoStartMinuteOfDay);
+        int startMinToday = getStartMinuteForCalendar(c);
+        if (autoStopMinuteOfDay == startMinToday) return false;
+        if (autoStopMinuteOfDay < startMinToday) {
+            return (nowMin >= autoStopMinuteOfDay && nowMin < startMinToday);
         } else {
-            return (nowMin >= autoStopMinuteOfDay || nowMin < autoStartMinuteOfDay);
+            return (nowMin >= autoStopMinuteOfDay || nowMin < startMinToday);
         }
     }
 
     private void scheduleAutoStartWakeAlarm() {
-        if (!autoScheduleEnabled || autoStopMinuteOfDay == autoStartMinuteOfDay) return;
+        if (!autoScheduleEnabled) return;
+        if (!isRunning && !wasRunningBeforeNight && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) return;
+
         AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
         if (am == null) return;
+
         Calendar wake = Calendar.getInstance();
         int nowMin = wake.get(Calendar.HOUR_OF_DAY) * 60 + wake.get(Calendar.MINUTE);
-        wake.set(Calendar.HOUR_OF_DAY, autoStartMinuteOfDay / 60);
-        wake.set(Calendar.MINUTE, autoStartMinuteOfDay % 60);
+        int startToday = getStartMinuteForCalendar(wake);
+
+        if (nowMin >= startToday) {
+            wake.add(Calendar.DAY_OF_MONTH, 1);
+        }
+        int targetStartMin = getStartMinuteForCalendar(wake);
+        wake.set(Calendar.HOUR_OF_DAY, targetStartMin / 60);
+        wake.set(Calendar.MINUTE, targetStartMin % 60);
         wake.set(Calendar.SECOND, 0);
         wake.set(Calendar.MILLISECOND, 0);
-        if (nowMin >= autoStartMinuteOfDay) wake.add(Calendar.DAY_OF_MONTH, 1);
 
         Intent i = new Intent(this, CeasService.class);
-        i.setAction(ACT_START);
+        i.setAction(ACT_MORNING_WAKE);
         PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             ? PendingIntent.getForegroundService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
             : PendingIntent.getService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -246,7 +296,22 @@ public class CeasService extends Service {
             }
         } catch (Exception ignored) {}
     }
-        private Set<Integer> parsePctCsv(String csv) {
+
+    private void shutdownServiceForNight() {
+        if (isRunning) {
+            wasRunningBeforeNight = true;
+            isRunning = false;
+        }
+        exPhase = "idle";
+        exEndTime = 0;
+        exSetCount = 0;
+        scheduleAutoStartWakeAlarm();
+        if (mediaSession != null) mediaSession.setActive(false);
+        stopForeground(true);
+        stopSelf();
+    }
+
+    private Set<Integer> parsePctCsv(String csv) {
         Set<Integer> set = new HashSet<>();
         if (csv == null || csv.trim().isEmpty()) return set;
         for (String part : csv.split(",")) {
@@ -292,7 +357,6 @@ public class CeasService extends Service {
     private boolean isMinuteMatched(Calendar cal) {
         int m = cal.get(Calendar.MINUTE);
         if (intervalMinutes == 60 || intervalMinutes == 30 || intervalMinutes == 15) return (m % intervalMinutes) == 0;
-
         int epochMin = (int) (cal.getTimeInMillis() / 60000L);
         return ((epochMin - startEpochMinute) % intervalMinutes) == 0;
     }
@@ -362,13 +426,14 @@ public class CeasService extends Service {
         }
         return b.build();
     }
-        private void updateMediaSessionState() {
+
+    private void updateMediaSessionState() {
         if (mediaSession == null) return;
-        if (isRunning) {
+        if (isRunning || exModeEnabled) {
             mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
                 @Override public void onAdjustVolume(int direction) {
                     if (direction > 0) handler.post(() -> speakCurrentTimeNow());
-                    else if (direction < 0) handler.post(() -> toggleExercise());
+                    else if (direction < 0 && exModeEnabled) handler.post(() -> toggleExercise());
                 }
             });
             mediaSession.setActive(true);
@@ -379,7 +444,11 @@ public class CeasService extends Service {
     }
 
     private void refreshNotifNow() {
-        if (isQuietNightHour() || (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled)) {
+        if (isQuietNightHour()) {
+            shutdownServiceForNight();
+            return;
+        }
+        if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
             exPhase = "idle"; exEndTime = 0; exSetCount = 0;
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true); stopSelf(); return;
@@ -413,7 +482,7 @@ public class CeasService extends Service {
 
         if (!"idle".equals(exPhase)) {
             if (singlePressExTask != null) { handler.removeCallbacks(singlePressExTask); singlePressExTask = null; }
-            if (now - lastToggleMs < 400) return;
+            if (now - lastToggleMs < 350) return;
             lastToggleMs = now;
             exPhase = "idle"; exEndTime = 0; exSetCount = 0; lastSpoken321 = -1;
             vibrateShort(280);
@@ -433,7 +502,7 @@ public class CeasService extends Service {
                 singlePressExTask = null;
                 startSpecificExercise(Math.max(1, exDurationMinutes));
             };
-            handler.postDelayed(singlePressExTask, 550);
+            handler.postDelayed(singlePressExTask, 500);
         }
     }
 
@@ -452,22 +521,34 @@ public class CeasService extends Service {
         refreshNotifNow();
     }
 
-    private static long lastAnnounceEpochMs = 0L;
-    private static boolean wasRunningBeforeNight = false;
-    public static boolean autoScheduleEnabled = true;
-    public static int autoStopMinuteOfDay = 22 * 60;
-    public static int autoStartMinuteOfDay = 7 * 60;
+    private void playExerciseEndSound() {
+        if (exUseCustomSound) {
+            playAudioFile("ex_custom_alarm.audio", exCustomAudioPath, this::playTripleTone, null);
+        } else {
+            playTripleTone();
+        }
+    }
+
+    private void announceClockTime(Calendar cNow) {
+        int h = cNow.get(Calendar.HOUR_OF_DAY), m = cNow.get(Calendar.MINUTE);
+        if ("custom".equals(voiceMode)) {
+            playAudioFile("clock_custom_alarm.audio", clockCustomAudioPath, this::playBeepTone, null);
+        } else if ("beep".equals(voiceMode)) {
+            playBeepTone();
+        } else {
+            String txt = "Este ora " + h;
+            if ("full".equals(voiceMode)) {
+                if (m == 0) txt += " fix";
+                else if (m == 1) txt += " și un minut";
+                else txt += " și " + m + " minute";
+            }
+            speakText(txt, 0.95f);
+        }
+    }
 
     private void tickSecond() {
         if (isQuietNightHour()) {
-            if (isRunning) {
-                wasRunningBeforeNight = true;
-                isRunning = false;
-                scheduleAutoStartWakeAlarm();
-            }
-            exPhase = "idle"; exEndTime = 0; exSetCount = 0;
-            stopForeground(true);
-            stopSelf();
+            shutdownServiceForNight();
             return;
         } else if (wasRunningBeforeNight && !isRunning) {
             wasRunningBeforeNight = false;
@@ -485,12 +566,12 @@ public class CeasService extends Service {
                 lastSpoken321 = -1;
                 vibrateDouble();
                 if ("work".equals(exPhase)) {
-                    playTripleTone();
+                    playExerciseEndSound();
                     if (exLoopEnabled) { exPhase = "rest"; exEndTime = nowMs + exRestSeconds * 1000L; }
                     else { exPhase = "idle"; exEndTime = 0; }
                 } else {
                     exPhase = "work"; exSetCount++; exEndTime = nowMs + Math.max(1, activeExMinutes) * 60000L;
-                    playTripleTone();
+                    playExerciseEndSound();
                 }
                 refreshNotifNow();
             } else {
@@ -509,23 +590,14 @@ public class CeasService extends Service {
             String key = h + ":" + m;
             if (s <= 2 && activeHours[h] && isMinuteMatched(cNow) && !key.equals(lastTriggeredKey)) {
                 lastTriggeredKey = key;
-
-                if ("beep".equals(voiceMode)) playBeepTone();
-                else {
-                    String txt = "Este ora " + h;
-                    if ("full".equals(voiceMode)) {
-                        if (m == 0) txt += " fix";
-                        else if (m == 1) txt += " și un minut";
-                        else txt += " și " + m + " minute";
-                    }
-                    speakText(txt, 0.95f);
-                }
+                announceClockTime(cNow);
                 scheduleExactWakeAlarm();
                 refreshNotifNow();
             }
         }
     }
-        @Override
+
+    @Override
     public void onCreate() {
         super.onCreate();
         for (int i = 7; i <= 22; i++) activeHours[i] = true;
@@ -572,27 +644,33 @@ public class CeasService extends Service {
             .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
         updateMediaSessionState();
     }
-
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACT_START.equals(intent.getAction())) {
+        String act = (intent != null) ? intent.getAction() : null;
+
+        if (ACT_START.equals(act)) {
             isRunning = true;
             wasRunningBeforeNight = false;
             lastTriggeredKey = "";
-        }
-        if (isQuietNightHour()) {
-            if (isRunning) {
-                wasRunningBeforeNight = true;
-                isRunning = false;
-                scheduleAutoStartWakeAlarm();
+        } else if (ACT_MORNING_WAKE.equals(act)) {
+            boolean savedRun = getSharedPreferences("ceas_prefs", MODE_PRIVATE).getBoolean("user_running", false);
+            if (wasRunningBeforeNight || savedRun) {
+                isRunning = true;
+                wasRunningBeforeNight = false;
+                lastTriggeredKey = "";
             }
-            if (mediaSession != null) mediaSession.setActive(false);
-            stopForeground(true); stopSelf(); return START_NOT_STICKY;
         }
+
+        if (isQuietNightHour()) {
+            shutdownServiceForNight();
+            return START_NOT_STICKY;
+        }
+
         if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true); stopSelf(); return START_NOT_STICKY;
         }
+
         if (!keepAudio) {
             keepAudio = true;
             audioThread = new Thread(() -> {
@@ -615,21 +693,26 @@ public class CeasService extends Service {
             handler.postDelayed(ticker, 1000);
         }
 
-        if (intent != null && intent.getAction() != null) {
-            String act = intent.getAction();
-            if (ACT_START.equals(act)) {
-                isRunning = true;
-                lastTriggeredKey = "";
-                tickSecond();
-                scheduleExactWakeAlarm();
+        if (act != null) {
+            if (ACT_START.equals(act) || ACT_MORNING_WAKE.equals(act)) {
+                if (isRunning) {
+                    tickSecond();
+                    scheduleExactWakeAlarm();
+                }
                 refreshNotifNow();
             } else if (ACT_STOP.equals(act)) {
-                isRunning = false; scheduleAutoStartWakeAlarm(); stopForeground(true); stopSelf(); return START_NOT_STICKY;
+                isRunning = false;
+                wasRunningBeforeNight = false;
+                if (!exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
+                    stopForeground(true); stopSelf(); return START_NOT_STICKY;
+                }
+                refreshNotifNow();
             }
             else if (ACT_EX_TOGGLE.equals(act)) { toggleExercise(); }
             else if (ACT_SPEAK_TIME.equals(act)) { speakCurrentTimeNow(); }
             else if (ACT_REFRESH.equals(act)) { refreshNotifNow(); }
             else if (ACT_ALARM_WAKE.equals(act)) { tickSecond(); }
+            else if (ACT_TEST_CLOCK.equals(act)) { announceClockTime(Calendar.getInstance()); }
             else if (ACT_TEST_BAT.equals(act)) {
                 Set<Integer> s = parsePctCsv(batChargeListCsv);
                 int samplePct = s.isEmpty() ? batTargetPercent : Collections.min(s);
@@ -641,7 +724,7 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning && !isQuietNightHour()) {
+        if ((isRunning || exModeEnabled || batAlarmEnabled || lowBatAlarmEnabled) && !isQuietNightHour()) {
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
             PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);

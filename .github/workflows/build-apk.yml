@@ -26,7 +26,7 @@ jobs:
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/text-to-speech@6 --legacy-peer-deps
           npx cap init "Ceas Vorbitor" "com.ceas.vorbitor" --web-dir=www
           npx cap add android
-          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <uses-permission android:name="android.permission.VIBRATE" \/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" \/>\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <uses-permission android:name="android.permission.VIBRATE" \/>\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
           sed -i 's/<\/application>/    <service android:name=".CeasService" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" android:exported="false" \/>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
           cp CeasService.java android/app/src/main/java/com/ceas/vorbitor/CeasService.java
           cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/MainActivity.java
@@ -34,7 +34,6 @@ jobs:
           import android.Manifest;
           import android.content.*;
           import android.content.pm.PackageManager;
-          import android.media.AudioManager;
           import android.os.*;
           import android.util.Base64;
           import android.view.KeyEvent;
@@ -54,22 +53,6 @@ jobs:
                   else startService(i);
               }
 
-              private void saveAudioFile(String base64Data, String filename, int targetType) {
-                  try {
-                      if (base64Data == null || base64Data.isEmpty()) return;
-                      int comma = base64Data.indexOf(',');
-                      String pure = (comma >= 0) ? base64Data.substring(comma + 1) : base64Data;
-                      byte[] bytes = Base64.decode(pure, Base64.DEFAULT);
-                      File out = new File(getFilesDir(), filename);
-                      FileOutputStream fos = new FileOutputStream(out);
-                      fos.write(bytes);
-                      fos.close();
-                      if (targetType == 1) CeasService.batCustomAudioPath = out.getAbsolutePath();
-                      else if (targetType == 2) CeasService.clockCustomAudioPath = out.getAbsolutePath();
-                      else if (targetType == 3) CeasService.exCustomAudioPath = out.getAbsolutePath();
-                  } catch (Exception ignored) {}
-              }
-
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -82,11 +65,12 @@ jobs:
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().addJavascriptInterface(new Object() {
                           @JavascriptInterface
-                          public void syncConfig(int interval, int startEpoch, String mode, float vol, String hoursCsv,
+                                                    public void syncConfig(int interval, int startEpoch, String mode, float vol, String hoursCsv,
                                                  boolean exEnabled, int exMin, boolean exLoop, int exRest, boolean ex321,
                                                  boolean batEn, String batChargeCsv, String batSound, String batTxt,
                                                  boolean lowBatEn, String batDischargeCsv,
-                                                 boolean schedEn, int stopMinDay, int startWeekdayMin, int startWeekendMin) {
+                                                 boolean schedEn, int stopMinDay, int startMinDay) {
+
                               CeasService.intervalMinutes = interval;
                               CeasService.startEpochMinute = startEpoch;
                               CeasService.voiceMode = mode;
@@ -104,29 +88,34 @@ jobs:
                               CeasService.batCustomText = batTxt;
                               CeasService.lowBatAlarmEnabled = lowBatEn;
                               CeasService.batDischargeListCsv = batDischargeCsv;
-                              CeasService.autoScheduleEnabled = schedEn;
+                                             CeasService.autoScheduleEnabled = schedEn;
                               CeasService.autoStopMinuteOfDay = stopMinDay;
-                              CeasService.autoStartWeekdayMinuteOfDay = startWeekdayMin;
-                              CeasService.autoStartWeekendMinuteOfDay = startWeekendMin;
-                              sendSvc(CeasService.ACT_REFRESH);
+                              CeasService.autoStartMinuteOfDay = startMinDay;
+                                                            if (CeasService.isRunning) sendSvc(CeasService.ACT_REFRESH);
+                                                            
                           }
-
+                                          @JavascriptInterface public void syncDualEx(int min1, int min2, boolean voiceDur) {
+                    CeasService.exDurationMinutes = Math.max(1, min1);
+                    CeasService.exDurationMinutes2 = Math.max(1, min2);
+                    CeasService.exVoiceDurationEnabled = voiceDur;
+                }
+                
                           @JavascriptInterface
-                          public void syncDualEx(int min1, int min2, boolean voiceDur, boolean exCustomSnd) {
-                              CeasService.exDurationMinutes = Math.max(1, min1);
-                              CeasService.exDurationMinutes2 = Math.max(1, min2);
-                              CeasService.exVoiceDurationEnabled = voiceDur;
-                              CeasService.exUseCustomSound = exCustomSnd;
+                          public void saveBatCustomAudio(String base64Data) {
+                              try {
+                                  if (base64Data == null || base64Data.isEmpty()) return;
+                                  int comma = base64Data.indexOf(',');
+                                  String pure = (comma >= 0) ? base64Data.substring(comma + 1) : base64Data;
+                                  byte[] bytes = Base64.decode(pure, Base64.DEFAULT);
+                                  File out = new File(getFilesDir(), "bat_custom_alarm.audio");
+                                  FileOutputStream fos = new FileOutputStream(out);
+                                  fos.write(bytes);
+                                  fos.close();
+                                  CeasService.batCustomAudioPath = out.getAbsolutePath();
+                              } catch (Exception ignored) {}
                           }
-
-                          @JavascriptInterface public void saveBatCustomAudio(String base64Data) { saveAudioFile(base64Data, "bat_custom_alarm.audio", 1); }
-                          @JavascriptInterface public void saveClockCustomAudio(String base64Data) { saveAudioFile(base64Data, "clock_custom_alarm.audio", 2); }
-                          @JavascriptInterface public void saveExCustomAudio(String base64Data) { saveAudioFile(base64Data, "ex_custom_alarm.audio", 3); }
-
                           @JavascriptInterface public void testBatteryAlarm() { sendSvc(CeasService.ACT_TEST_BAT); }
-                          @JavascriptInterface public void testClockAlarm() { sendSvc(CeasService.ACT_TEST_CLOCK); }
-
-                          @JavascriptInterface public void startClockService() {
+                                                    @JavascriptInterface public void startClockService() {
                               CeasService.isRunning = true;
                               getSharedPreferences("ceas_prefs", MODE_PRIVATE).edit().putBoolean("user_running", true).apply();
                               sendSvc(CeasService.ACT_START);
@@ -148,67 +137,20 @@ jobs:
                               long rem = (!"idle".equals(CeasService.exPhase)) ? Math.max(0, (CeasService.exEndTime - System.currentTimeMillis()) / 1000L) : 0;
                               return (CeasService.isRunning ? "1" : "0") + "|" + CeasService.exPhase + "|" + rem + "|" + CeasService.exSetCount + "|" + CeasService.exDurationMinutes;
                           }
+                          
                       }, "AndroidCeas");
-                  }
-              }
-
-              private final Handler keyHandler = new Handler(Looper.getMainLooper());
-              private Runnable keyUpTask = null;
-              private Runnable keyDownTask = null;
-              private boolean keyUpHeld = false;
-              private boolean keyDownHeld = false;
-
-              private void changePhoneVolume(int dir) {
-                  AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-                  if (am != null) {
-                      am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                          dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                          AudioManager.FLAG_SHOW_UI);
                   }
               }
 
               @Override
               public boolean dispatchKeyEvent(KeyEvent e) {
-                  if (!CeasService.isRunning && !CeasService.exModeEnabled) return super.dispatchKeyEvent(e);
-                  int code = e.getKeyCode();
-                  if (code == KeyEvent.KEYCODE_VOLUME_UP) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                          if (e.getRepeatCount() == 0) {
-                              keyUpHeld = false;
-                              keyUpTask = () -> {
-                                  keyUpHeld = true;
-                                  changePhoneVolume(1);
-                              };
-                              keyHandler.postDelayed(keyUpTask, 350);
-                          } else {
-                              keyUpHeld = true;
-                              changePhoneVolume(1);
-                          }
-                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                          if (keyUpTask != null) { keyHandler.removeCallbacks(keyUpTask); keyUpTask = null; }
-                          if (!keyUpHeld) sendSvc(CeasService.ACT_SPEAK_TIME);
-                          keyUpHeld = false;
-                      }
+                      if (!CeasService.isRunning) return super.dispatchKeyEvent(e);
+                      if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_SPEAK_TIME);
                       return true;
                   }
-                  if (CeasService.exModeEnabled && code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                          if (e.getRepeatCount() == 0) {
-                              keyDownHeld = false;
-                              keyDownTask = () -> {
-                                  keyDownHeld = true;
-                                  changePhoneVolume(-1);
-                              };
-                              keyHandler.postDelayed(keyDownTask, 350);
-                          } else {
-                              keyDownHeld = true;
-                              changePhoneVolume(-1);
-                          }
-                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                          if (keyDownTask != null) { keyHandler.removeCallbacks(keyDownTask); keyDownTask = null; }
-                          if (!keyDownHeld) sendSvc(CeasService.ACT_EX_TOGGLE);
-                          keyDownHeld = false;
-                      }
+                  if (CeasService.exModeEnabled && e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_EX_TOGGLE);
                       return true;
                   }
                   return super.dispatchKeyEvent(e);
@@ -224,3 +166,4 @@ jobs:
         with:
           name: Ceas-Vorbitor-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          

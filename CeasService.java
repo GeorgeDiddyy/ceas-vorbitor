@@ -362,126 +362,15 @@ public class CeasService extends Service {
         }
         return b.build();
     }
-    private long volUpDownTime = 0L;
-    private long volDownDownTime = 0L;
-    private boolean volUpHolding = false;
-    private boolean volDownHolding = false;
-    private Runnable volUpHoldTask = null;
-    private Runnable volDownHoldTask = null;
-    private Runnable volUpReleaseWatchdog = null;
-    private Runnable volDownReleaseWatchdog = null;
-    private VolumeProvider activeVolumeProvider = null;
 
-    private void adjustSystemMusicVolume(int direction) {
-        try {
-            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (am != null) {
-                am.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    direction > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                    AudioManager.FLAG_SHOW_UI
-                );
-                if (activeVolumeProvider != null) {
-                    activeVolumeProvider.setCurrentVolume(am.getStreamVolume(AudioManager.STREAM_MUSIC));
-                }
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void finishVolUpRelease() {
-        if (volUpReleaseWatchdog != null) { handler.removeCallbacks(volUpReleaseWatchdog); volUpReleaseWatchdog = null; }
-        if (volUpHoldTask != null) { handler.removeCallbacks(volUpHoldTask); volUpHoldTask = null; }
-        if (volUpDownTime > 0L) {
-            boolean wasShort = !volUpHolding;
-            volUpDownTime = 0L;
-            volUpHolding = false;
-            if (wasShort) speakCurrentTimeNow();
-        }
-    }
-
-    private void finishVolDownRelease() {
-        if (volDownReleaseWatchdog != null) { handler.removeCallbacks(volDownReleaseWatchdog); volDownReleaseWatchdog = null; }
-        if (volDownHoldTask != null) { handler.removeCallbacks(volDownHoldTask); volDownHoldTask = null; }
-        if (volDownDownTime > 0L) {
-            boolean wasShort = !volDownHolding;
-            volDownDownTime = 0L;
-            volDownHolding = false;
-            if (wasShort) toggleExercise();
-        }
-    }
 
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
-        if (isRunning) {
-            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            int maxV = (am != null) ? am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 15;
-            int curV = (am != null) ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 8;
-
-            activeVolumeProvider = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, maxV, curV) {
-                @Override
-                public void onAdjustVolume(int direction) {
-                    handler.post(() -> {
-                        long now = System.currentTimeMillis();
-                        if (direction > 0) {
-                            if (volUpReleaseWatchdog != null) handler.removeCallbacks(volUpReleaseWatchdog);
-                            volUpReleaseWatchdog = () -> finishVolUpRelease();
-                            handler.postDelayed(volUpReleaseWatchdog, 240);
-
-                            if (volUpDownTime == 0L) {
-                                volUpDownTime = now;
-                                volUpHolding = false;
-                                if (volUpHoldTask != null) handler.removeCallbacks(volUpHoldTask);
-                                volUpHoldTask = () -> {
-                                    volUpHoldTask = null;
-                                    if (volUpDownTime > 0L) {
-                                        volUpHolding = true;
-                                        adjustSystemMusicVolume(1);
-                                    }
-                                };
-                                handler.postDelayed(volUpHoldTask, 460);
-                            } else if (volUpHolding || (now - volUpDownTime >= 440)) {
-                                volUpHolding = true;
-                                adjustSystemMusicVolume(1);
-                            }
-                        } else if (direction < 0) {
-                            if (volDownReleaseWatchdog != null) handler.removeCallbacks(volDownReleaseWatchdog);
-                            volDownReleaseWatchdog = () -> finishVolDownRelease();
-                            handler.postDelayed(volDownReleaseWatchdog, 240);
-
-                            if (volDownDownTime == 0L) {
-                                volDownDownTime = now;
-                                volDownHolding = false;
-                                if (volDownHoldTask != null) handler.removeCallbacks(volDownHoldTask);
-                                volDownHoldTask = () -> {
-                                    volDownHoldTask = null;
-                                    if (volDownDownTime > 0L) {
-                                        volDownHolding = true;
-                                        adjustSystemMusicVolume(-1);
-                                    }
-                                };
-                                handler.postDelayed(volDownHoldTask, 460);
-                            } else if (volDownHolding || (now - volDownDownTime >= 440)) {
-                                volDownHolding = true;
-                                adjustSystemMusicVolume(-1);
-                            }
-                        } else {
-                            if (volUpDownTime > 0L) finishVolUpRelease();
-                            if (volDownDownTime > 0L) finishVolDownRelease();
-                        }
-                    });
-                }
-            };
-            mediaSession.setPlaybackToRemote(activeVolumeProvider);
-            mediaSession.setActive(true);
-        } else {
-            activeVolumeProvider = null;
-            mediaSession.setPlaybackToLocal(new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
-            mediaSession.setActive(false);
-        }
+        mediaSession.setPlaybackToLocal(new AudioAttributes.Builder()
+            .setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
+        mediaSession.setActive(isRunning);
     }
-
-
-    private void refreshNotifNow() {
+        private void refreshNotifNow() {
         if (isQuietNightHour() || (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled)) {
             exPhase = "idle"; exEndTime = 0; exSetCount = 0;
             if (mediaSession != null) mediaSession.setActive(false);

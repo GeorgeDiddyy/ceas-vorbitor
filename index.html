@@ -629,7 +629,7 @@
         saveSettings();
     }
     loadSettings();
-    setInterval(syncFromService, 500);
+    
 </script>
 <script>
 (function(){
@@ -772,6 +772,7 @@
 
   try { syncToCeasService(); } catch (e) {}
   try { syncFromService(); } catch (e) {}
+  setInterval(syncFromService, 500);
 })();
 </script>
 </body>

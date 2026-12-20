@@ -384,17 +384,22 @@ public class CeasService extends Service {
         return (am != null) ? am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 15;
     }
 
-    private void adjustRealVolume(int dir) {
+        private void adjustRealVolume(int dir) {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (am != null) {
-            am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                0);
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int next = Math.max(0, Math.min(max, cur + (dir > 0 ? 1 : -1)));
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0);
             if (volProvider != null) {
-                try { volProvider.setCurrentVolume(getRealMusicVol()); } catch (Exception ignored) {}
+                try {
+                    volProvider.setCurrentVolume(next);
+                } catch (Exception ignored) {}
             }
         }
     }
+
+    
 
     private void startSmoothVolumeHold(int dir) {
         holdDirection = dir;

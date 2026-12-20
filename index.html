@@ -240,8 +240,10 @@
     let isRunning = false, intervalMinutes = 60, appVolume = 1.0;
     let activeHours = Array.from({length: 24}, (_, i) => i >= 8 && i <= 22);
     let customAudioName = "", startEpochMinute = 0, batAlertEnabled = true, batteryRef = null;
-    let selectedChargePcts =;
-    let selectedDischargePcts =;
+    let selectedChargePcts = new Array(80, 85, 90, 95);
+    
+    let selectedDischargePcts = new Array(20, 15, 10);
+
     let lowBatAlertEnabled = false, batCustomAudioName = "";
     let exModeEnabled = true, exDurationMinutes = 2, exDurationMinutes2 = 3, exVoiceDurationEnabled = true;
     let exLoopEnabled = false, exRestSeconds = 30, exVoice321Enabled = true;

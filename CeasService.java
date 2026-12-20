@@ -511,7 +511,7 @@ public class CeasService extends Service {
         }
     }
 
-    }
+    
 
     private void refreshNotifNow() {
         if (isQuietNightHour() || (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled)) {

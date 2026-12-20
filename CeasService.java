@@ -8,7 +8,6 @@ import android.media.session.*;
 import android.net.Uri;
 import android.os.*;
 import android.speech.tts.TextToSpeech;
-import android.view.KeyEvent;
 import java.io.File;
 import java.util.*;
 
@@ -427,15 +426,109 @@ public class CeasService extends Service {
         return b.build();
     }
 
+    private int getRealMusicVol() {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        return (am != null) ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 5;
+    }
+
+    private int getMaxMusicVol() {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        return (am != null) ? am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 15;
+    }
+
+    private void adjustRealVolume(int dir) {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+            if (volProvider != null) {
+                volProvider.setCurrentVolume(getRealMusicVol());
+            }
+        }
+    }
+
+    private VolumeProvider volProvider;
+    private Runnable volUpPendingTask = null;
+    private Runnable volDownPendingTask = null;
+    private long lastVolUpPressMs = 0;
+    private long lastVolDownPressMs = 0;
+    private boolean volUpLongMode = false;
+    private boolean volDownLongMode = false;
+
+    private void handleRemoteVolumeAdjust(int direction) {
+        long now = System.currentTimeMillis();
+        if (direction > 0) {
+            long diff = now - lastVolUpPressMs;
+            lastVolUpPressMs = now;
+            if (diff < 320) {
+                if (volUpPendingTask != null) {
+                    handler.removeCallbacks(volUpPendingTask);
+                    volUpPendingTask = null;
+                }
+                volUpLongMode = true;
+                adjustRealVolume(1);
+                return;
+            }
+            volUpLongMode = false;
+            if (volUpPendingTask != null) handler.removeCallbacks(volUpPendingTask);
+            volUpPendingTask = () -> {
+                volUpPendingTask = null;
+                if (!volUpLongMode) {
+                    speakCurrentTimeNow();
+                }
+            };
+            handler.postDelayed(volUpPendingTask, 340);
+        } else if (direction < 0) {
+            if (!exModeEnabled) {
+                adjustRealVolume(-1);
+                return;
+            }
+            long diff = now - lastVolDownPressMs;
+            lastVolDownPressMs = now;
+            if (diff < 220) {
+                if (volDownPendingTask != null) {
+                    handler.removeCallbacks(volDownPendingTask);
+                    volDownPendingTask = null;
+                }
+                volDownLongMode = true;
+                adjustRealVolume(-1);
+                return;
+            }
+            if (volDownLongMode && diff < 450) {
+                adjustRealVolume(-1);
+                return;
+            }
+            volDownLongMode = false;
+            if (volDownPendingTask != null) {
+                handler.removeCallbacks(volDownPendingTask);
+                volDownPendingTask = null;
+                if (!"idle".equals(exPhase)) {
+                    toggleExercise();
+                } else {
+                    startSpecificExercise(Math.max(1, exDurationMinutes2));
+                }
+                return;
+            }
+            volDownPendingTask = () -> {
+                volDownPendingTask = null;
+                if (!volDownLongMode) {
+                    toggleExercise();
+                }
+            };
+            handler.postDelayed(volDownPendingTask, 420);
+        }
+    }
+
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
         if (isRunning || exModeEnabled) {
-            mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
+            int maxV = getMaxMusicVol();
+            int curV = getRealMusicVol();
+            volProvider = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, maxV, curV) {
                 @Override public void onAdjustVolume(int direction) {
-                    if (direction > 0) handler.post(() -> speakCurrentTimeNow());
-                    else if (direction < 0 && exModeEnabled) handler.post(() -> toggleExercise());
+                    if (direction != 0) handler.post(() -> handleRemoteVolumeAdjust(direction));
                 }
-            });
+            };
+            mediaSession.setPlaybackToRemote(volProvider);
             mediaSession.setActive(true);
         } else {
             mediaSession.setPlaybackToLocal(new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
@@ -610,40 +703,9 @@ public class CeasService extends Service {
         if (stickyBat != null) handleBatteryIntent(stickyBat);
 
         mediaSession = new MediaSession(this, "CeasVorbitorSvcMedia");
-        mediaSession.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { toggleExercise(); }
-            @Override public void onPause() { toggleExercise(); }
-            @Override public void onSkipToNext() {
-                if (!exModeEnabled) return;
-                exDurationMinutes = (exDurationMinutes >= 5) ? 1 : (exDurationMinutes + 1);
-                vibrateShort(80);
-                speakText(exDurationMinutes == 1 ? "Un minut" : exDurationMinutes + " minute", 1.05f);
-                refreshNotifNow();
-            }
-            @Override public void onSkipToPrevious() {
-                if (!exModeEnabled) return;
-                exDurationMinutes = (exDurationMinutes <= 1) ? 5 : (exDurationMinutes - 1);
-                vibrateShort(80);
-                speakText(exDurationMinutes == 1 ? "Un minut" : exDurationMinutes + " minute", 1.05f);
-                refreshNotifNow();
-            }
-            @Override public boolean onMediaButtonEvent(Intent i) {
-                if (!exModeEnabled && !isRunning) return super.onMediaButtonEvent(i);
-                KeyEvent ke = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
-                if (ke != null && ke.getAction() == KeyEvent.ACTION_DOWN && ke.getRepeatCount() == 0) {
-                    int c = ke.getKeyCode();
-                    if (c == KeyEvent.KEYCODE_MEDIA_NEXT) { onSkipToNext(); return true; }
-                    if (c == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { onSkipToPrevious(); return true; }
-                    if (c == KeyEvent.KEYCODE_MEDIA_PLAY || c == KeyEvent.KEYCODE_MEDIA_PAUSE || c == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || c == KeyEvent.KEYCODE_HEADSETHOOK) { toggleExercise(); return true; }
-                }
-                return super.onMediaButtonEvent(i);
-            }
-        });
-        mediaSession.setPlaybackState(new PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-            .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
         updateMediaSessionState();
     }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String act = (intent != null) ? intent.getAction() : null;

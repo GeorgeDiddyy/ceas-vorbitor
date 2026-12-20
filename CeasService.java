@@ -703,6 +703,11 @@ public class CeasService extends Service {
         if (stickyBat != null) handleBatteryIntent(stickyBat);
 
         mediaSession = new MediaSession(this, "CeasVorbitorSvcMedia");
+                mediaSession.setPlaybackState(new PlaybackState.Builder()
+            .setActions(0L)
+            .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+            .build());
+        
         updateMediaSessionState();
     }
 

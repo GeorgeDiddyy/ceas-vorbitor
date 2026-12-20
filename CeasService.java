@@ -427,6 +427,8 @@ public class CeasService extends Service {
     }
 
 
+        private VolumeProvider volProvider;
+
     private int getRealMusicVol() {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         return (am != null) ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 8;
@@ -442,12 +444,16 @@ public class CeasService extends Service {
         if (am != null) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                 dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                AudioManager.FLAG_SHOW_UI);
+                0);
+            if (volProvider != null) {
+                try { volProvider.setCurrentVolume(getRealMusicVol()); } catch (Exception ignored) {}
+            }
         }
     }
 
     private Runnable volUpPendingTask = null;
     private Runnable volDownPendingTask = null;
+    private Runnable volDownDoubleCheckTask = null;
     private long lastVolUpPressMs = 0;
     private long lastVolDownPressMs = 0;
     private boolean volUpLongMode = false;
@@ -458,7 +464,7 @@ public class CeasService extends Service {
         if (direction > 0) {
             long diff = now - lastVolUpPressMs;
             lastVolUpPressMs = now;
-            if (diff < 320) {
+            if (diff < 550) {
                 if (volUpPendingTask != null) {
                     handler.removeCallbacks(volUpPendingTask);
                     volUpPendingTask = null;
@@ -475,7 +481,7 @@ public class CeasService extends Service {
                     speakCurrentTimeNow();
                 }
             };
-            handler.postDelayed(volUpPendingTask, 340);
+            handler.postDelayed(volUpPendingTask, 560);
         } else if (direction < 0) {
             if (!exModeEnabled) {
                 adjustRealVolume(-1);
@@ -483,51 +489,69 @@ public class CeasService extends Service {
             }
             long diff = now - lastVolDownPressMs;
             lastVolDownPressMs = now;
-            if (diff < 150 || (volDownLongMode && diff < 450)) {
-                if (volDownPendingTask != null) {
-                    handler.removeCallbacks(volDownPendingTask);
-                    volDownPendingTask = null;
-                }
+
+            if (volDownLongMode && diff < 500) {
+                adjustRealVolume(-1);
+                return;
+            }
+
+            if (volDownDoubleCheckTask != null) {
+                handler.removeCallbacks(volDownDoubleCheckTask);
+                volDownDoubleCheckTask = null;
                 volDownLongMode = true;
                 adjustRealVolume(-1);
                 return;
             }
+
             volDownLongMode = false;
-            if (volDownPendingTask != null) {
+            if (volDownPendingTask != null && diff < 520) {
                 handler.removeCallbacks(volDownPendingTask);
                 volDownPendingTask = null;
-                if (!"idle".equals(exPhase)) {
-                    toggleExercise();
-                } else {
-                    startSpecificExercise(Math.max(1, exDurationMinutes2));
-                }
+                volDownDoubleCheckTask = () -> {
+                    volDownDoubleCheckTask = null;
+                    if (!volDownLongMode) {
+                        if (!"idle".equals(exPhase)) {
+                            toggleExercise();
+                        } else {
+                            startSpecificExercise(Math.max(1, exDurationMinutes2));
+                        }
+                    }
+                };
+                handler.postDelayed(volDownDoubleCheckTask, 120);
                 return;
             }
+
+            if (volDownPendingTask != null) handler.removeCallbacks(volDownPendingTask);
             volDownPendingTask = () -> {
                 volDownPendingTask = null;
                 if (!volDownLongMode) {
                     toggleExercise();
                 }
             };
-            handler.postDelayed(volDownPendingTask, 430);
+            handler.postDelayed(volDownPendingTask, 550);
         }
     }
 
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
         if (isRunning || exModeEnabled) {
-            mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, getMaxMusicVol(), getRealMusicVol()) {
+            volProvider = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, getMaxMusicVol(), getRealMusicVol()) {
                 @Override public void onAdjustVolume(int direction) {
                     if (direction > 0) handler.post(() -> handleRemoteVolumeAdjust(1));
                     else if (direction < 0) handler.post(() -> handleRemoteVolumeAdjust(-1));
                 }
-            });
+            };
+            mediaSession.setPlaybackToRemote(volProvider);
             mediaSession.setActive(true);
         } else {
             mediaSession.setPlaybackToLocal(new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
             mediaSession.setActive(false);
         }
     }
+
+
+
+    
 
     private void refreshNotifNow() {
         if (isQuietNightHour()) {

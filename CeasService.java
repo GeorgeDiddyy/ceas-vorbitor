@@ -426,22 +426,15 @@ public class CeasService extends Service {
         return b.build();
     }
 
-       private int getRealMusicVol() {
+
+    private int getRealMusicVol() {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        return (am != null) ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 5;
+        return (am != null) ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 8;
     }
 
     private int getMaxMusicVol() {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         return (am != null) ? am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 15;
-    }
-
-    private void syncProviderVol() {
-        if (volProvider != null) {
-            try {
-                volProvider.setCurrentVolume(getRealMusicVol());
-            } catch (Exception ignored) {}
-        }
     }
 
     private void adjustRealVolume(int dir) {
@@ -450,11 +443,9 @@ public class CeasService extends Service {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                 dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
                 AudioManager.FLAG_SHOW_UI);
-            syncProviderVol();
         }
     }
 
-    private VolumeProvider volProvider;
     private Runnable volUpPendingTask = null;
     private Runnable volDownPendingTask = null;
     private long lastVolUpPressMs = 0;
@@ -477,7 +468,6 @@ public class CeasService extends Service {
                 return;
             }
             volUpLongMode = false;
-            syncProviderVol();
             if (volUpPendingTask != null) handler.removeCallbacks(volUpPendingTask);
             volUpPendingTask = () -> {
                 volUpPendingTask = null;
@@ -503,7 +493,6 @@ public class CeasService extends Service {
                 return;
             }
             volDownLongMode = false;
-            syncProviderVol();
             if (volDownPendingTask != null) {
                 handler.removeCallbacks(volDownPendingTask);
                 volDownPendingTask = null;
@@ -527,22 +516,12 @@ public class CeasService extends Service {
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
         if (isRunning || exModeEnabled) {
-            int maxV = getMaxMusicVol();
-            int curV = getRealMusicVol();
-            volProvider = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_ABSOLUTE, maxV, curV) {
+            mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, getMaxMusicVol(), getRealMusicVol()) {
                 @Override public void onAdjustVolume(int direction) {
-                    if (direction != 0) handler.post(() -> handleRemoteVolumeAdjust(direction));
+                    if (direction > 0) handler.post(() -> handleRemoteVolumeAdjust(1));
+                    else if (direction < 0) handler.post(() -> handleRemoteVolumeAdjust(-1));
                 }
-                @Override public void onSetVolumeTo(int volume) {
-                    handler.post(() -> {
-                        int cur = getRealMusicVol();
-                        int dir = Integer.compare(volume, cur);
-                        if (dir == 0) dir = (volume >= getMaxMusicVol()) ? 1 : -1;
-                        handleRemoteVolumeAdjust(dir);
-                    });
-                }
-            };
-            mediaSession.setPlaybackToRemote(volProvider);
+            });
             mediaSession.setActive(true);
         } else {
             mediaSession.setPlaybackToLocal(new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
@@ -565,6 +544,7 @@ public class CeasService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(NOTIF_ID, buildLiveChronoNotif());
     }
+            
  
 
 

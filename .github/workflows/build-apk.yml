@@ -27,7 +27,97 @@ jobs:
           npx cap init "Ceas Vorbitor" "com.ceas.vorbitor" --web-dir=www
           npx cap add android
           sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <uses-permission android:name="android.permission.VIBRATE" \/>\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
-          sed -i 's/<\/application>/    <service android:name=".CeasService" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" android:exported="false" \/>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/res/xml
+          cat << 'EOF' > android/app/src/main/res/xml/ceas_acc_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://android.com"
+              android:accessibilityFlags="flagRequestFilterKeyEvents"
+              android:canRequestFilterKeyEvents="true"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:notificationTimeout="50"
+              android:description="@string/app_name" />
+          EOF
+          sed -i 's/<\/application>/    <service android:name=".CeasService" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" android:exported="false" \/>\n    <service android:name=".CeasKeyService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true"><intent-filter><action android:name="android.accessibilityservice.AccessibilityService" \/><\/intent-filter><meta-data android:name="android.accessibilityservice" android:resource="@xml\/ceas_acc_config" \/><\/service>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
+          cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/CeasKeyService.java
+          package com.ceas.vorbitor;
+          import android.accessibilityservice.AccessibilityService;
+          import android.content.Intent;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.KeyEvent;
+          import android.view.accessibility.AccessibilityEvent;
+
+          public class CeasKeyService extends AccessibilityService {
+              private final Handler h = new Handler(Looper.getMainLooper());
+              private boolean upDown = false, downDown = false;
+              private boolean upLong = false, downLong = false;
+              private Runnable upLongTask = null, downLongTask = null;
+
+              private void sendAct(String act) {
+                  Intent i = new Intent(this, CeasService.class);
+                  i.setAction(act);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+                  else startService(i);
+              }
+
+              @Override
+              protected boolean onKeyEvent(KeyEvent e) {
+                  if (!CeasService.isRunning) return false;
+                  int code = e.getKeyCode();
+                  if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false;
+
+                  if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                          if (e.getRepeatCount() == 0 && !upDown) {
+                              upDown = true;
+                              upLong = false;
+                              upLongTask = () -> { upLong = true; };
+                              h.postDelayed(upLongTask, 420);
+                          }
+                          return !upLong;
+                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                          if (upLongTask != null) { h.removeCallbacks(upLongTask); upLongTask = null; }
+                          boolean wasShort = upDown && !upLong;
+                          upDown = false;
+                          upLong = false;
+                          if (wasShort) {
+                              sendAct(CeasService.ACT_SPEAK_TIME);
+                              return true;
+                          }
+                          return false;
+                      }
+                  }
+
+                  if (code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                          if (e.getRepeatCount() == 0 && !downDown) {
+                              downDown = true;
+                              downLong = false;
+                              downLongTask = () -> { downLong = true; };
+                              h.postDelayed(downLongTask, 420);
+                          }
+                          return !downLong;
+                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                          if (downLongTask != null) { h.removeCallbacks(downLongTask); downLongTask = null; }
+                          boolean wasShort = downDown && !downLong;
+                          downDown = false;
+                          downLong = false;
+                          if (wasShort) {
+                              sendAct(CeasService.ACT_EX_TOGGLE);
+                              return true;
+                          }
+                          return false;
+                      }
+                  }
+                  return false;
+              }
+
+              @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
+              @Override public void onInterrupt() {}
+          }
+          EOF
+
           cp CeasService.java android/app/src/main/java/com/ceas/vorbitor/CeasService.java
           cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/MainActivity.java
           package com.ceas.vorbitor;
@@ -142,19 +232,47 @@ jobs:
                   }
               }
 
+              private final android.os.Handler keyH = new android.os.Handler(android.os.Looper.getMainLooper());
+              private boolean mUpDown = false, mDownDown = false, mUpLong = false, mDownLong = false;
+              private Runnable mUpTask = null, mDownTask = null;
+
               @Override
               public boolean dispatchKeyEvent(KeyEvent e) {
-                      if (!CeasService.isRunning) return super.dispatchKeyEvent(e);
-                      if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_SPEAK_TIME);
-                      return true;
+                  if (!CeasService.isRunning) return super.dispatchKeyEvent(e);
+                  int code = e.getKeyCode();
+                  if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                          if (e.getRepeatCount() == 0 && !mUpDown) {
+                              mUpDown = true; mUpLong = false;
+                              mUpTask = () -> { mUpLong = true; };
+                              keyH.postDelayed(mUpTask, 420);
+                          }
+                          return !mUpLong ? true : super.dispatchKeyEvent(e);
+                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                          if (mUpTask != null) { keyH.removeCallbacks(mUpTask); mUpTask = null; }
+                          boolean wasShort = mUpDown && !mUpLong;
+                          mUpDown = false; mUpLong = false;
+                          if (wasShort) { sendSvc(CeasService.ACT_SPEAK_TIME); return true; }
+                      }
                   }
-                  if (CeasService.exModeEnabled && e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_EX_TOGGLE);
-                      return true;
+                  if (code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                          if (e.getRepeatCount() == 0 && !mDownDown) {
+                              mDownDown = true; mDownLong = false;
+                              mDownTask = () -> { mDownLong = true; };
+                              keyH.postDelayed(mDownTask, 420);
+                          }
+                          return !mDownLong ? true : super.dispatchKeyEvent(e);
+                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                          if (mDownTask != null) { keyH.removeCallbacks(mDownTask); mDownTask = null; }
+                          boolean wasShort = mDownDown && !mDownLong;
+                          mDownDown = false; mDownLong = false;
+                          if (wasShort) { sendSvc(CeasService.ACT_EX_TOGGLE); return true; }
+                      }
                   }
                   return super.dispatchKeyEvent(e);
               }
+
           }
           EOF
           npx cap sync android

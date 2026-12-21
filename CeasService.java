@@ -438,6 +438,12 @@ public class CeasService extends Service {
                 handler.postDelayed(screenOffSingleTapTask, 320);
             }
         });
+                mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession.setPlaybackState(new PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)
+            .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+            .build());
+        
         mediaSession.setActive(isRunning || exModeEnabled);
     }
 
@@ -554,7 +560,11 @@ public class CeasService extends Service {
             refreshNotifNow();
         }
         long nowMs = System.currentTimeMillis();
-
+        PowerManager pmTick = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pmTick != null && !pmTick.isInteractive() && (isRunning || exModeEnabled) && (nowMs / 1000L) % 3 == 0) {
+            updateMediaSessionState();
+        }
+        
         if (exModeEnabled && !"idle".equals(exPhase)) {
             long remMs = exEndTime - nowMs;
             if (remMs <= 0) {

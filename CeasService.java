@@ -364,141 +364,10 @@ public class CeasService extends Service {
         }
         return b.build();
     }
-     private BroadcastReceiver volumeReceiver;
-        private android.database.ContentObserver volumeObserver;
+
+
+
     
-    private int lastKnownMusicVol = -1;
-    private int lastPrevVol = -1;
-    private int lastNewVol = -1;
-    private int volBaselineBeforePress = -1;
-    private boolean ignoreNextVolEvent = false;
-    private Runnable volUpPendingTask = null;
-    private Runnable volDownPendingTask = null;
-    private boolean volUpHolding = false;
-    private boolean volDownHolding = false;
-
-    private int getRealMusicVol() {
-        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        return (am != null) ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 8;
-    }
-
-    private void restoreVolumeTo(int targetVol) {
-        if (targetVol < 0) return;
-        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        if (am != null && am.getStreamVolume(AudioManager.STREAM_MUSIC) != targetVol) {
-            ignoreNextVolEvent = true;
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0);
-            lastKnownMusicVol = targetVol;
-        }
-    }
-
-    private void onSystemMusicVolumeChanged(int oldVol, int newVol) {
-        if (ignoreNextVolEvent) {
-            ignoreNextVolEvent = false;
-            lastKnownMusicVol = newVol;
-            lastPrevVol = oldVol;
-            lastNewVol = newVol;
-            return;
-        }
-        // Ignoră evenimentul duplicat trimis de Xiaomi HyperOS pentru aceeași treaptă
-        if (oldVol == lastPrevVol && newVol == lastNewVol) return;
-        lastPrevVol = oldVol;
-        lastNewVol = newVol;
-
-        if (!isRunning && !exModeEnabled) return;
-        int step = newVol - oldVol;
-        if (step == 0) return;
-
-        // Glisare rapidă pe sliderul de pe ecran (salt > 1 treaptă) -> nu intervenim deloc
-        if (Math.abs(step) > 1) {
-            if (volUpPendingTask != null) { handler.removeCallbacks(volUpPendingTask); volUpPendingTask = null; }
-            if (volDownPendingTask != null) { handler.removeCallbacks(volDownPendingTask); volDownPendingTask = null; }
-            volUpHolding = true;
-            volDownHolding = true;
-            volBaselineBeforePress = -1;
-            return;
-        }
-
-        if (step > 0) {
-            if (volUpPendingTask == null && !volUpHolding) {
-                volBaselineBeforePress = oldVol;
-            }
-            int moved = (volBaselineBeforePress >= 0) ? Math.abs(newVol - volBaselineBeforePress) : 2;
-            if (moved >= 2) {
-                // Ai ținut apăsat pe Volum Sus -> lasă volumul să urce liber
-                if (volUpPendingTask != null) {
-                    handler.removeCallbacks(volUpPendingTask);
-                    volUpPendingTask = null;
-                }
-                volUpHolding = true;
-                volBaselineBeforePress = -1;
-                return;
-            }
-            volUpHolding = false;
-            if (volUpPendingTask != null) handler.removeCallbacks(volUpPendingTask);
-            volUpPendingTask = () -> {
-                volUpPendingTask = null;
-                if (!volUpHolding && volBaselineBeforePress >= 0) {
-                    int base = volBaselineBeforePress;
-                    volBaselineBeforePress = -1;
-                    restoreVolumeTo(base);
-                    speakCurrentTimeNow();
-                }
-                volUpHolding = false;
-            };
-            handler.postDelayed(volUpPendingTask, 420);
-        } else {
-            if (!exModeEnabled) return;
-            if (volDownPendingTask == null && !volDownHolding) {
-                volBaselineBeforePress = oldVol;
-            }
-            int moved = (volBaselineBeforePress >= 0) ? Math.abs(newVol - volBaselineBeforePress) : 3;
-            if (moved >= 3) {
-                // Ai ținut apăsat pe Volum Jos -> lasă volumul să coboare liber
-                if (volDownPendingTask != null) {
-                    handler.removeCallbacks(volDownPendingTask);
-                    volDownPendingTask = null;
-                }
-                volDownHolding = true;
-                volBaselineBeforePress = -1;
-                return;
-            }
-
-            volDownHolding = false;
-            if (volDownPendingTask != null) handler.removeCallbacks(volDownPendingTask);
-            if (moved == 2) {
-                // 2 apăsări pe Volum Jos -> așteaptă 260ms să vadă dacă nu e ținut apăsat (treapta 3)
-                volDownPendingTask = () -> {
-                    volDownPendingTask = null;
-                    if (!volDownHolding && volBaselineBeforePress >= 0) {
-                        int base = volBaselineBeforePress;
-                        volBaselineBeforePress = -1;
-                        restoreVolumeTo(base);
-                        if (!"idle".equals(exPhase)) {
-                            toggleExercise();
-                        } else {
-                            startSpecificExercise(Math.max(1, exDurationMinutes2));
-                        }
-                    }
-                    volDownHolding = false;
-                };
-                handler.postDelayed(volDownPendingTask, 260);
-            } else {
-                // 1 apăsare pe Volum Jos -> așteaptă 450ms pentru a doua apăsare
-                volDownPendingTask = () -> {
-                    volDownPendingTask = null;
-                    if (!volDownHolding && volBaselineBeforePress >= 0) {
-                        int base = volBaselineBeforePress;
-                        volBaselineBeforePress = -1;
-                        restoreVolumeTo(base);
-                        toggleExercise();
-                    }
-                    volDownHolding = false;
-                };
-                handler.postDelayed(volDownPendingTask, 450);
-            }
-        }
-    }
     
 
 
@@ -684,40 +553,7 @@ public class CeasService extends Service {
         batteryReceiver = new BroadcastReceiver() { @Override public void onReceive(Context context, Intent intent) { handleBatteryIntent(intent); } };
         Intent stickyBat = registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (stickyBat != null) handleBatteryIntent(stickyBat);
-        lastKnownMusicVol = getRealMusicVol();
-        volumeReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                if ("android.media.VOLUME_CHANGED_ACTION".equals(intent.getAction())) {
-                    int stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1);
-                    if (stream == AudioManager.STREAM_MUSIC) {
-                        int newV = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", getRealMusicVol());
-                        int prevV = intent.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", lastKnownMusicVol);
-                        lastKnownMusicVol = newV;
-                        onSystemMusicVolumeChanged(prevV, newV);
-                    }
-                }
-            }
-        };
-                if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_EXPORTED);
-        } else {
-            registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
-                }
-            volumeObserver = new android.database.ContentObserver(handler) {
-            @Override
-            public void onChange(boolean selfChange) {
-                super.onChange(selfChange);
-                int curV = getRealMusicVol();
-                if (lastKnownMusicVol >= 0 && curV != lastKnownMusicVol) {
-                    int prevV = lastKnownMusicVol;
-                    lastKnownMusicVol = curV;
-                    onSystemMusicVolumeChanged(prevV, curV);
-                }
-            }
-        };
-        getContentResolver().registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volumeObserver);
-    
+
 
         mediaSession = new MediaSession(this, "CeasVorbitorSvcMedia");
         mediaSession.setCallback(new MediaSession.Callback() {});
@@ -823,9 +659,7 @@ public class CeasService extends Service {
     public void onDestroy() {
         keepAudio = false; handler.removeCallbacks(ticker);
         try { if (batteryReceiver != null) unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
-                try { if (volumeReceiver != null) unregisterReceiver(volumeReceiver); } catch (Exception ignored) {}
-        try { if (volumeObserver != null) getContentResolver().unregisterContentObserver(volumeObserver); } catch (Exception ignored) {}
-        
+
         if (customMediaPlayer != null) { try { customMediaPlayer.release(); } catch (Exception ignored) {} }
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (tts != null) { tts.stop(); tts.shutdown(); }

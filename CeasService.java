@@ -363,6 +363,8 @@ public class CeasService extends Service {
         return b.build();
     }
      private BroadcastReceiver volumeReceiver;
+        private android.database.ContentObserver volumeObserver;
+    
     private int lastKnownMusicVol = -1;
     private int lastPrevVol = -1;
     private int lastNewVol = -1;
@@ -700,7 +702,20 @@ public class CeasService extends Service {
         } else {
             registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
                 }
-        
+            volumeObserver = new android.database.ContentObserver(handler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                super.onChange(selfChange);
+                int curV = getRealMusicVol();
+                if (lastKnownMusicVol >= 0 && curV != lastKnownMusicVol) {
+                    int prevV = lastKnownMusicVol;
+                    lastKnownMusicVol = curV;
+                    onSystemMusicVolumeChanged(prevV, curV);
+                }
+            }
+        };
+        getContentResolver().registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volumeObserver);
+    
 
         mediaSession = new MediaSession(this, "CeasVorbitorSvcMedia");
         mediaSession.setCallback(new MediaSession.Callback() {});
@@ -807,6 +822,7 @@ public class CeasService extends Service {
         keepAudio = false; handler.removeCallbacks(ticker);
         try { if (batteryReceiver != null) unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
                 try { if (volumeReceiver != null) unregisterReceiver(volumeReceiver); } catch (Exception ignored) {}
+        try { if (volumeObserver != null) getContentResolver().unregisterContentObserver(volumeObserver); } catch (Exception ignored) {}
         
         if (customMediaPlayer != null) { try { customMediaPlayer.release(); } catch (Exception ignored) {} }
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();

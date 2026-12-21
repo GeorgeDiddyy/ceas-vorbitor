@@ -364,12 +364,12 @@ public class CeasService extends Service {
     }
      private BroadcastReceiver volumeReceiver;
     private int lastKnownMusicVol = -1;
+    private int lastPrevVol = -1;
+    private int lastNewVol = -1;
     private int volBaselineBeforePress = -1;
     private boolean ignoreNextVolEvent = false;
     private Runnable volUpPendingTask = null;
     private Runnable volDownPendingTask = null;
-    private long lastVolUpEventMs = 0;
-    private long lastVolDownEventMs = 0;
     private boolean volUpHolding = false;
     private boolean volDownHolding = false;
 
@@ -387,16 +387,25 @@ public class CeasService extends Service {
             lastKnownMusicVol = targetVol;
         }
     }
+
     private void onSystemMusicVolumeChanged(int oldVol, int newVol) {
         if (ignoreNextVolEvent) {
             ignoreNextVolEvent = false;
             lastKnownMusicVol = newVol;
+            lastPrevVol = oldVol;
+            lastNewVol = newVol;
             return;
         }
+        // Ignoră evenimentul duplicat trimis de Xiaomi HyperOS pentru aceeași treaptă
+        if (oldVol == lastPrevVol && newVol == lastNewVol) return;
+        lastPrevVol = oldVol;
+        lastNewVol = newVol;
+
         if (!isRunning && !exModeEnabled) return;
         int step = newVol - oldVol;
         if (step == 0) return;
 
+        // Glisare rapidă pe sliderul de pe ecran (salt > 1 treaptă) -> nu intervenim deloc
         if (Math.abs(step) > 1) {
             if (volUpPendingTask != null) { handler.removeCallbacks(volUpPendingTask); volUpPendingTask = null; }
             if (volDownPendingTask != null) { handler.removeCallbacks(volDownPendingTask); volDownPendingTask = null; }
@@ -406,11 +415,13 @@ public class CeasService extends Service {
             return;
         }
 
-        long now = System.currentTimeMillis();
         if (step > 0) {
-            long dt = now - lastVolUpEventMs;
-            lastVolUpEventMs = now;
-            if (dt < 450) {
+            if (volUpPendingTask == null && !volUpHolding) {
+                volBaselineBeforePress = oldVol;
+            }
+            int moved = (volBaselineBeforePress >= 0) ? Math.abs(newVol - volBaselineBeforePress) : 2;
+            if (moved >= 2) {
+                // Ai ținut apăsat pe Volum Sus -> lasă volumul să urce liber
                 if (volUpPendingTask != null) {
                     handler.removeCallbacks(volUpPendingTask);
                     volUpPendingTask = null;
@@ -420,7 +431,6 @@ public class CeasService extends Service {
                 return;
             }
             volUpHolding = false;
-            volBaselineBeforePress = oldVol;
             if (volUpPendingTask != null) handler.removeCallbacks(volUpPendingTask);
             volUpPendingTask = () -> {
                 volUpPendingTask = null;
@@ -430,55 +440,65 @@ public class CeasService extends Service {
                     restoreVolumeTo(base);
                     speakCurrentTimeNow();
                 }
+                volUpHolding = false;
             };
-            handler.postDelayed(volUpPendingTask, 460);
+            handler.postDelayed(volUpPendingTask, 420);
         } else {
             if (!exModeEnabled) return;
-            long dt = now - lastVolDownEventMs;
-            lastVolDownEventMs = now;
-
-            if (volDownHolding && dt < 500) {
-                volBaselineBeforePress = -1;
-                return;
+            if (volDownPendingTask == null && !volDownHolding) {
+                volBaselineBeforePress = oldVol;
             }
-
-            if (volDownPendingTask != null && dt < 240) {
-                handler.removeCallbacks(volDownPendingTask);
-                volDownPendingTask = null;
+            int moved = (volBaselineBeforePress >= 0) ? Math.abs(newVol - volBaselineBeforePress) : 3;
+            if (moved >= 3) {
+                // Ai ținut apăsat pe Volum Jos -> lasă volumul să coboare liber
+                if (volDownPendingTask != null) {
+                    handler.removeCallbacks(volDownPendingTask);
+                    volDownPendingTask = null;
+                }
                 volDownHolding = true;
                 volBaselineBeforePress = -1;
                 return;
             }
 
             volDownHolding = false;
-            if (volDownPendingTask != null && dt < 520) {
-                handler.removeCallbacks(volDownPendingTask);
-                volDownPendingTask = null;
-                int base = volBaselineBeforePress;
-                volBaselineBeforePress = -1;
-                if (base >= 0) restoreVolumeTo(base);
-                if (!"idle".equals(exPhase)) {
-                    toggleExercise();
-                } else {
-                    startSpecificExercise(Math.max(1, exDurationMinutes2));
-                }
-                return;
-            }
-
-            volBaselineBeforePress = oldVol;
             if (volDownPendingTask != null) handler.removeCallbacks(volDownPendingTask);
-            volDownPendingTask = () -> {
-                volDownPendingTask = null;
-                if (!volDownHolding && volBaselineBeforePress >= 0) {
-                    int base = volBaselineBeforePress;
-                    volBaselineBeforePress = -1;
-                    restoreVolumeTo(base);
-                    toggleExercise();
-                }
-            };
-            handler.postDelayed(volDownPendingTask, 540);
+            if (moved == 2) {
+                // 2 apăsări pe Volum Jos -> așteaptă 260ms să vadă dacă nu e ținut apăsat (treapta 3)
+                volDownPendingTask = () -> {
+                    volDownPendingTask = null;
+                    if (!volDownHolding && volBaselineBeforePress >= 0) {
+                        int base = volBaselineBeforePress;
+                        volBaselineBeforePress = -1;
+                        restoreVolumeTo(base);
+                        if (!"idle".equals(exPhase)) {
+                            toggleExercise();
+                        } else {
+                            startSpecificExercise(Math.max(1, exDurationMinutes2));
+                        }
+                    }
+                    volDownHolding = false;
+                };
+                handler.postDelayed(volDownPendingTask, 260);
+            } else {
+                // 1 apăsare pe Volum Jos -> așteaptă 450ms pentru a doua apăsare
+                volDownPendingTask = () -> {
+                    volDownPendingTask = null;
+                    if (!volDownHolding && volBaselineBeforePress >= 0) {
+                        int base = volBaselineBeforePress;
+                        volBaselineBeforePress = -1;
+                        restoreVolumeTo(base);
+                        toggleExercise();
+                    }
+                    volDownHolding = false;
+                };
+                handler.postDelayed(volDownPendingTask, 450);
+            }
         }
     }
+    
+
+
+
 
 
 
@@ -675,7 +695,12 @@ public class CeasService extends Service {
                 }
             }
         };
-        registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
+                if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
+                }
+        
 
         mediaSession = new MediaSession(this, "CeasVorbitorSvcMedia");
         mediaSession.setCallback(new MediaSession.Callback() {});

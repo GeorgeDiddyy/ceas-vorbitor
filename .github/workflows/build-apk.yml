@@ -236,11 +236,24 @@ jobs:
               private boolean keyDownHeld = false;
 
               private void sendSvc(String action) {
+                  try {
+                      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                      if (pm != null) {
+                          PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CeasVorbitor::VolKeyWake");
+                          wl.acquire(3000L);
+                      }
+                  } catch (Exception ignored) {}
                   Intent i = new Intent(this, CeasService.class);
                   i.setAction(action);
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
-                  else startService(i);
+                  CeasService inst = CeasService.activeInstance;
+                  if (inst != null) {
+                      new Handler(Looper.getMainLooper()).post(() -> inst.onStartCommand(i, 0, 0));
+                  } else {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+                      else startService(i);
+                  }
               }
+
 
               private void changePhoneVolume(int dir) {
                   AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);

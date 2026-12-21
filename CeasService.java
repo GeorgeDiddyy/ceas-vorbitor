@@ -378,74 +378,27 @@ public class CeasService extends Service {
 
 
 
+        private BroadcastReceiver volumeReceiver;
     private long lastScreenOffVolMs = 0L;
     private int lastScreenOffDir = 0;
     private boolean screenOffHoldingVol = false;
     private Runnable screenOffSingleTapTask = null;
+    private volatile int ignoreVolTarget = -1;
 
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
-        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        int curVol = (am != null) ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 8;
-        int maxVol = (am != null) ? am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 15;
-
-        mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, maxVol, curVol) {
-            @Override
-            public void onAdjustVolume(int direction) {
-                if (direction == 0 || (!isRunning && !exModeEnabled)) return;
-                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-                boolean screenOn = (pm != null && pm.isInteractive());
-                if (screenOn) {
-                    if (am != null) {
-                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                            direction > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                            AudioManager.FLAG_SHOW_UI);
-                        setCurrentVolume(am.getStreamVolume(AudioManager.STREAM_MUSIC));
-                    }
-                    return;
-                }
-
-                long now = System.currentTimeMillis();
-                if (now - lastScreenOffVolMs < 320 && direction == lastScreenOffDir) {
-                    if (screenOffSingleTapTask != null) {
-                        handler.removeCallbacks(screenOffSingleTapTask);
-                        screenOffSingleTapTask = null;
-                    }
-                    screenOffHoldingVol = true;
-                    lastScreenOffVolMs = now;
-                    if (am != null) {
-                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                            direction > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                            0);
-                        setCurrentVolume(am.getStreamVolume(AudioManager.STREAM_MUSIC));
-                    }
-                    return;
-                }
-
-                lastScreenOffVolMs = now;
-                lastScreenOffDir = direction;
-                screenOffHoldingVol = false;
-                if (screenOffSingleTapTask != null) handler.removeCallbacks(screenOffSingleTapTask);
-                final int tapDir = direction;
-                screenOffSingleTapTask = () -> {
-                    screenOffSingleTapTask = null;
-                    if (!screenOffHoldingVol) {
-                        if (tapDir > 0 && isRunning) speakCurrentTimeNow();
-                        else if (tapDir < 0 && exModeEnabled) toggleExercise();
-                    }
-                    if (am != null) setCurrentVolume(am.getStreamVolume(AudioManager.STREAM_MUSIC));
-                };
-                handler.postDelayed(screenOffSingleTapTask, 320);
-            }
-        });
-                mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession.setPlaybackToLocal(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build());
+        mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         mediaSession.setPlaybackState(new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)
             .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
             .build());
-        
         mediaSession.setActive(isRunning || exModeEnabled);
     }
+
 
    
 
@@ -639,7 +592,53 @@ public class CeasService extends Service {
                 }
             }, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
         }
-        
+           volumeReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || !"android.media.VOLUME_CHANGED_ACTION".equals(intent.getAction())) return;
+                int stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1);
+                if (stream != AudioManager.STREAM_MUSIC) return;
+                int newVol = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1);
+                int prevVol = intent.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1);
+                if (newVol < 0 || prevVol < 0 || newVol == prevVol) return;
+                if (ignoreVolTarget == newVol) { ignoreVolTarget = -1; return; }
+
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null && pm.isInteractive()) return;
+                if (!isRunning && !exModeEnabled) return;
+
+                int diff = newVol - prevVol;
+                long now = System.currentTimeMillis();
+                if (now - lastScreenOffVolMs < 320 && ((diff > 0 && lastScreenOffDir > 0) || (diff < 0 && lastScreenOffDir < 0))) {
+                    if (screenOffSingleTapTask != null) { handler.removeCallbacks(screenOffSingleTapTask); screenOffSingleTapTask = null; }
+                    screenOffHoldingVol = true;
+                    lastScreenOffVolMs = now;
+                    return;
+                }
+
+                lastScreenOffVolMs = now;
+                lastScreenOffDir = diff > 0 ? 1 : -1;
+                screenOffHoldingVol = false;
+                final int restoreVol = prevVol;
+                if (screenOffSingleTapTask != null) handler.removeCallbacks(screenOffSingleTapTask);
+                screenOffSingleTapTask = () -> {
+                    screenOffSingleTapTask = null;
+                    if (!screenOffHoldingVol) {
+                        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                        if (am != null) { ignoreVolTarget = restoreVol; am.setStreamVolume(AudioManager.STREAM_MUSIC, restoreVol, 0); }
+                        if (lastScreenOffDir > 0 && isRunning) speakCurrentTimeNow();
+                        else if (lastScreenOffDir < 0 && exModeEnabled) toggleExercise();
+                    }
+                };
+                handler.postDelayed(screenOffSingleTapTask, 320);
+            }
+        };
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
+        }
+     
     }
 
     @Override
@@ -737,6 +736,7 @@ public class CeasService extends Service {
         activeInstance = null;
         keepAudio = false; handler.removeCallbacks(ticker);
         try { if (batteryReceiver != null) unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
+              try { if (volumeReceiver != null) unregisterReceiver(volumeReceiver); } catch (Exception ignored) {}
         
         
         if (customMediaPlayer != null) { try { customMediaPlayer.release(); } catch (Exception ignored) {} }

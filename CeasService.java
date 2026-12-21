@@ -382,7 +382,11 @@ public class CeasService extends Service {
     private int lastScreenOffDir = 0;
     private boolean screenOffHoldingVol = false;
     private Runnable screenOffSingleTapTask = null;
-
+    private android.database.ContentObserver volObserver;
+    private int lastKnownMusicVol = -1;
+    private boolean ignoreNextVolChange = false;
+    private int getMusicVolNow() { AudioManager a = (AudioManager) getSystemService(Context.AUDIO_SERVICE); return a != null ? a.getStreamVolume(AudioManager.STREAM_MUSIC) : 0; }
+    
     private void updateMediaSessionState() {
         if (mediaSession == null) return;
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -623,6 +627,46 @@ public class CeasService extends Service {
         batteryReceiver = new BroadcastReceiver() { @Override public void onReceive(Context context, Intent intent) { handleBatteryIntent(intent); } };
         Intent stickyBat = registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (stickyBat != null) handleBatteryIntent(stickyBat);
+        lastKnownMusicVol = getMusicVolNow();
+        volObserver = new android.database.ContentObserver(handler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                if (ignoreNextVolChange) { ignoreNextVolChange = false; lastKnownMusicVol = getMusicVolNow(); return; }
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null && pm.isInteractive()) { lastKnownMusicVol = getMusicVolNow(); return; }
+                if (!isRunning && !exModeEnabled) { lastKnownMusicVol = getMusicVolNow(); return; }
+
+                int cur = getMusicVolNow();
+                int diff = cur - lastKnownMusicVol;
+                lastKnownMusicVol = cur;
+                if (diff == 0) return;
+
+                long now = System.currentTimeMillis();
+                if (now - lastScreenOffVolMs < 320 && ((diff > 0 && lastScreenOffDir > 0) || (diff < 0 && lastScreenOffDir < 0))) {
+                    if (screenOffSingleTapTask != null) { handler.removeCallbacks(screenOffSingleTapTask); screenOffSingleTapTask = null; }
+                    screenOffHoldingVol = true;
+                    lastScreenOffVolMs = now;
+                    return;
+                }
+
+                lastScreenOffVolMs = now;
+                lastScreenOffDir = diff > 0 ? 1 : -1;
+                screenOffHoldingVol = false;
+                final int savedBase = cur - diff;
+                if (screenOffSingleTapTask != null) handler.removeCallbacks(screenOffSingleTapTask);
+                screenOffSingleTapTask = () -> {
+                    screenOffSingleTapTask = null;
+                    if (!screenOffHoldingVol) {
+                        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                        if (am != null) { ignoreNextVolChange = true; am.setStreamVolume(AudioManager.STREAM_MUSIC, savedBase, 0); lastKnownMusicVol = savedBase; }
+                        if (lastScreenOffDir > 0 && isRunning) speakCurrentTimeNow();
+                        else if (lastScreenOffDir < 0 && exModeEnabled) toggleExercise();
+                    }
+                };
+                handler.postDelayed(screenOffSingleTapTask, 320);
+            }
+        };
+        getContentResolver().registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volObserver);
 
 
         mediaSession = new MediaSession(this, "CeasVorbitorSvcMedia");
@@ -738,7 +782,8 @@ public class CeasService extends Service {
         activeInstance = null;
         keepAudio = false; handler.removeCallbacks(ticker);
         try { if (batteryReceiver != null) unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
-
+        try { if (volObserver != null) getContentResolver().unregisterContentObserver(volObserver); } catch (Exception ignored) {}
+        
         if (customMediaPlayer != null) { try { customMediaPlayer.release(); } catch (Exception ignored) {} }
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (tts != null) { tts.stop(); tts.shutdown(); }

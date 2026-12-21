@@ -387,7 +387,6 @@ public class CeasService extends Service {
             lastKnownMusicVol = targetVol;
         }
     }
-
     private void onSystemMusicVolumeChanged(int oldVol, int newVol) {
         if (ignoreNextVolEvent) {
             ignoreNextVolEvent = false;
@@ -395,14 +394,23 @@ public class CeasService extends Service {
             return;
         }
         if (!isRunning && !exModeEnabled) return;
-        int diffDir = Integer.compare(newVol, oldVol);
-        if (diffDir == 0) return;
+        int step = newVol - oldVol;
+        if (step == 0) return;
+
+        if (Math.abs(step) > 1) {
+            if (volUpPendingTask != null) { handler.removeCallbacks(volUpPendingTask); volUpPendingTask = null; }
+            if (volDownPendingTask != null) { handler.removeCallbacks(volDownPendingTask); volDownPendingTask = null; }
+            volUpHolding = true;
+            volDownHolding = true;
+            volBaselineBeforePress = -1;
+            return;
+        }
 
         long now = System.currentTimeMillis();
-        if (diffDir > 0) {
+        if (step > 0) {
             long dt = now - lastVolUpEventMs;
             lastVolUpEventMs = now;
-            if (dt < 380) {
+            if (dt < 450) {
                 if (volUpPendingTask != null) {
                     handler.removeCallbacks(volUpPendingTask);
                     volUpPendingTask = null;
@@ -416,25 +424,25 @@ public class CeasService extends Service {
             if (volUpPendingTask != null) handler.removeCallbacks(volUpPendingTask);
             volUpPendingTask = () -> {
                 volUpPendingTask = null;
-                if (!volUpHolding) {
+                if (!volUpHolding && volBaselineBeforePress >= 0) {
                     int base = volBaselineBeforePress;
                     volBaselineBeforePress = -1;
                     restoreVolumeTo(base);
                     speakCurrentTimeNow();
                 }
             };
-            handler.postDelayed(volUpPendingTask, 400);
+            handler.postDelayed(volUpPendingTask, 460);
         } else {
             if (!exModeEnabled) return;
             long dt = now - lastVolDownEventMs;
             lastVolDownEventMs = now;
 
-            if (volDownHolding && dt < 450) {
+            if (volDownHolding && dt < 500) {
                 volBaselineBeforePress = -1;
                 return;
             }
 
-            if (volDownPendingTask != null && dt < 220) {
+            if (volDownPendingTask != null && dt < 240) {
                 handler.removeCallbacks(volDownPendingTask);
                 volDownPendingTask = null;
                 volDownHolding = true;
@@ -443,12 +451,12 @@ public class CeasService extends Service {
             }
 
             volDownHolding = false;
-            if (volDownPendingTask != null && dt < 480) {
+            if (volDownPendingTask != null && dt < 520) {
                 handler.removeCallbacks(volDownPendingTask);
                 volDownPendingTask = null;
                 int base = volBaselineBeforePress;
                 volBaselineBeforePress = -1;
-                restoreVolumeTo(base);
+                if (base >= 0) restoreVolumeTo(base);
                 if (!"idle".equals(exPhase)) {
                     toggleExercise();
                 } else {
@@ -461,16 +469,20 @@ public class CeasService extends Service {
             if (volDownPendingTask != null) handler.removeCallbacks(volDownPendingTask);
             volDownPendingTask = () -> {
                 volDownPendingTask = null;
-                if (!volDownHolding) {
+                if (!volDownHolding && volBaselineBeforePress >= 0) {
                     int base = volBaselineBeforePress;
                     volBaselineBeforePress = -1;
                     restoreVolumeTo(base);
                     toggleExercise();
                 }
             };
-            handler.postDelayed(volDownPendingTask, 500);
+            handler.postDelayed(volDownPendingTask, 540);
         }
     }
+
+
+
+
 
     private void updateMediaSessionState() {
         if (mediaSession == null) return;

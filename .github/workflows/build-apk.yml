@@ -219,7 +219,7 @@ jobs:
 
           }
           EOF
-                    cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/VolumeKeyAccessibilityService.java
+          cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/VolumeKeyAccessibilityService.java
           package com.ceas.vorbitor;
           import android.accessibilityservice.AccessibilityService;
           import android.content.*;
@@ -230,8 +230,8 @@ jobs:
 
           public class VolumeKeyAccessibilityService extends AccessibilityService {
               private final Handler keyHandler = new Handler(Looper.getMainLooper());
-              private Runnable keyUpTask = null;
-              private Runnable keyDownTask = null;
+              private Runnable keyUpHoldLoop = null;
+              private Runnable keyDownHoldLoop = null;
               private boolean keyUpHeld = false;
               private boolean keyDownHeld = false;
 
@@ -259,17 +259,19 @@ jobs:
                       if (e.getAction() == KeyEvent.ACTION_DOWN) {
                           if (e.getRepeatCount() == 0) {
                               keyUpHeld = false;
-                              keyUpTask = () -> {
-                                  keyUpHeld = true;
-                                  changePhoneVolume(1);
+                              if (keyUpHoldLoop != null) keyHandler.removeCallbacks(keyUpHoldLoop);
+                              keyUpHoldLoop = new Runnable() {
+                                  @Override
+                                  public void run() {
+                                      keyUpHeld = true;
+                                      changePhoneVolume(1);
+                                      keyHandler.postDelayed(this, 85);
+                                  }
                               };
-                              keyHandler.postDelayed(keyUpTask, 350);
-                          } else {
-                              keyUpHeld = true;
-                              changePhoneVolume(1);
+                              keyHandler.postDelayed(keyUpHoldLoop, 280);
                           }
                       } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                          if (keyUpTask != null) { keyHandler.removeCallbacks(keyUpTask); keyUpTask = null; }
+                          if (keyUpHoldLoop != null) { keyHandler.removeCallbacks(keyUpHoldLoop); keyUpHoldLoop = null; }
                           if (!keyUpHeld) sendSvc(CeasService.ACT_SPEAK_TIME);
                           keyUpHeld = false;
                       }
@@ -279,17 +281,19 @@ jobs:
                       if (e.getAction() == KeyEvent.ACTION_DOWN) {
                           if (e.getRepeatCount() == 0) {
                               keyDownHeld = false;
-                              keyDownTask = () -> {
-                                  keyDownHeld = true;
-                                  changePhoneVolume(-1);
+                              if (keyDownHoldLoop != null) keyHandler.removeCallbacks(keyDownHoldLoop);
+                              keyDownHoldLoop = new Runnable() {
+                                  @Override
+                                  public void run() {
+                                      keyDownHeld = true;
+                                      changePhoneVolume(-1);
+                                      keyHandler.postDelayed(this, 85);
+                                  }
                               };
-                              keyHandler.postDelayed(keyDownTask, 350);
-                          } else {
-                              keyDownHeld = true;
-                              changePhoneVolume(-1);
+                              keyHandler.postDelayed(keyDownHoldLoop, 280);
                           }
                       } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                          if (keyDownTask != null) { keyHandler.removeCallbacks(keyDownTask); keyDownTask = null; }
+                          if (keyDownHoldLoop != null) { keyHandler.removeCallbacks(keyDownHoldLoop); keyDownHoldLoop = null; }
                           if (!keyDownHeld) sendSvc(CeasService.ACT_EX_TOGGLE);
                           keyDownHeld = false;
                       }
@@ -302,6 +306,7 @@ jobs:
               @Override public void onInterrupt() {}
           }
           EOF
+
 
           npx cap sync android
           cd android

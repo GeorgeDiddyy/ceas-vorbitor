@@ -19,7 +19,8 @@ public class CeasService extends Service {
     public static String voiceMode = "full";
     public static float volume = 1.0f;
     public static boolean[] activeHours = new boolean[24];
-
+    public static volatile CeasService activeInstance = null;
+    
     public static boolean batAlarmEnabled = true;
     public static int batTargetPercent = 95;
     public static String batChargeListCsv = "80,85,90,95";
@@ -545,6 +546,7 @@ public class CeasService extends Service {
         @Override
     public void onCreate() {
         super.onCreate();
+        activeInstance = this;
         for (int i = 7; i <= 22; i++) activeHours[i] = true;
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) { wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CeasVorbitor::ServiceLock"); wakeLock.acquire(); }
@@ -657,6 +659,7 @@ public class CeasService extends Service {
 
     @Override
     public void onDestroy() {
+        activeInstance = null;
         keepAudio = false; handler.removeCallbacks(ticker);
         try { if (batteryReceiver != null) unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
 

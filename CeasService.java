@@ -622,7 +622,15 @@ public class CeasService extends Service {
             .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
             .build());
         updateMediaSessionState();
-            
+            AudioManager amFocus = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (amFocus != null) {
+            amFocus.requestAudioFocus(focusChange -> {
+                if (isRunning || exModeEnabled) {
+                    handler.postDelayed(this::updateMediaSessionState, 250);
+                }
+            }, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+        }
+        
     }
 
     @Override

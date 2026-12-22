@@ -629,9 +629,9 @@
         saveSettings();
     }
     loadSettings();
-    setInterval(syncFromService, 500);
+    
 </script>
-    <script>
+<script>
 (function(){
   let autoSchedEnabled = true;
 
@@ -656,41 +656,40 @@
     if (window.AndroidCeas && window.AndroidCeas.refreshService) window.AndroidCeas.refreshService();
   };
 
-  // Încarcă orele salvate la deschidere
+  window.onSchedChanged = function() {
+    saveSettings();
+    try { syncFromService(); } catch (e) {}
+  };
+
   try {
-    const sc = JSON.parse(localStorage.getItem('ceas_custom_sched_v1') || 'null');
+    const sc = JSON.parse(localStorage.getItem('ceas_custom_sched') || localStorage.getItem('ceas_custom_sched_v1') || 'null');
     if (sc) {
       if (sc.enabled !== undefined) autoSchedEnabled = !!sc.enabled;
-      if (sc.stop) document.getElementById('autoStopTime').value = sc.stop;
-      if (sc.start) document.getElementById('autoStartTime').value = sc.start;
-                    if (sc.startWknd && document.getElementById('autoStartWeekendInput')) document.getElementById('autoStartWeekendInput').value = sc.startWknd;
-        
+      if (sc.stop && document.getElementById('autoStopInput')) document.getElementById('autoStopInput').value = sc.stop;
+      if (sc.start && document.getElementById('autoStartInput')) document.getElementById('autoStartInput').value = sc.start;
+      if (sc.startWknd && document.getElementById('autoStartWeekendInput')) document.getElementById('autoStartWeekendInput').value = sc.startWknd;
     }
   } catch (e) {}
   updateSchedBtnUI();
-    try { syncFromService(); } catch (e) {}
-    
-  // Extinde syncToCeasService ca să trimită și orele alese de tine către CeasService.java
-  const _origSync = syncToCeasService;
-  syncToCeasService = function() {
-        const stopStr = (document.getElementById('autoStopInput') || {}).value || '22:00';
-        const startWeekdayStr = (document.getElementById('autoStartInput') || {}).value || '07:00';
-        const startWkndStr = (document.getElementById('autoStartWeekendInput') || {}).value || '08:00';
-        const nowD = new Date();
-        const stopP = stopStr.split(':');
-        const stopM = parseInt(stopP.at(0), 10) * 60 + parseInt(stopP.at(1), 10);
-        const nowM = nowD.getHours() * 60 + nowD.getMinutes();
-        const targetD = new Date(nowD.getTime() + (nowM >= stopM ? 86400000 : 0));
-        const startStr = (targetD.getDay() === 0 || targetD.getDay() === 6) ? startWkndStr : startWeekdayStr;
-        try {
-            localStorage.setItem('ceas_custom_sched', JSON.stringify({
-                enabled: autoSchedEnabled,
-                stop: stopStr,
-                start: startWeekdayStr,
-                startWknd: startWkndStr
-            }));
-        } catch (e) {}
 
+  syncToCeasService = function() {
+    const stopStr = (document.getElementById('autoStopInput') || {}).value || '22:00';
+    const startWeekdayStr = (document.getElementById('autoStartInput') || {}).value || '07:00';
+    const startWkndStr = (document.getElementById('autoStartWeekendInput') || {}).value || '08:00';
+    const nowD = new Date();
+    const stopM = timeStrToMins(stopStr, 1320);
+    const nowM = nowD.getHours() * 60 + nowD.getMinutes();
+    const targetD = new Date(nowD.getTime() + (nowM >= stopM ? 86400000 : 0));
+    const startStr = (targetD.getDay() === 0 || targetD.getDay() === 6) ? startWkndStr : startWeekdayStr;
+
+    try {
+      localStorage.setItem('ceas_custom_sched', JSON.stringify({
+        enabled: autoSchedEnabled,
+        stop: stopStr,
+        start: startWeekdayStr,
+        startWknd: startWkndStr
+      }));
+    } catch (e) {}
 
     if (!window.AndroidCeas || !window.AndroidCeas.syncConfig) return;
     const checkedRadio = document.querySelector('input[name="mode"]:checked');
@@ -706,20 +705,22 @@
       exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled,
       batAlertEnabled, chargeCsv, batSound, batTxt,
       lowBatAlertEnabled, dischargeCsv,
-      autoSchedEnabled, timeStrToMins(stopStr, 1320), timeStrToMins(startStr, 420)
+      autoSchedEnabled, stopM, timeStrToMins(startStr, 420)
     );
-          if (window.AndroidCeas && window.AndroidCeas.syncDualEx) window.AndroidCeas.syncDualEx(exDurationMinutes, exDurationMinutes2, exVoiceDurationEnabled);
-      
+    if (window.AndroidCeas && window.AndroidCeas.syncDualEx) {
+      window.AndroidCeas.syncDualEx(exDurationMinutes, exDurationMinutes2, exVoiceDurationEnabled);
+    }
   };
 
-  // Folosește orele alese de tine în verificarea automată ON/OFF
-  const _origSyncFromSvc = syncFromService;
   syncFromService = function() {
     const now = new Date();
-    const stopStr = (document.getElementById('autoStopTime') || {}).value || '22:00';
-    const startStr = (document.getElementById('autoStartTime') || {}).value || '07:00';
+    const isWknd = (now.getDay() === 0 || now.getDay() === 6);
+    const stopStr = (document.getElementById('autoStopInput') || {}).value || '22:00';
+    const startStr = isWknd
+      ? ((document.getElementById('autoStartWeekendInput') || {}).value || '08:00')
+      : ((document.getElementById('autoStartInput') || {}).value || '07:00');
     const stopMin = timeStrToMins(stopStr, 1320);
-    const startMin = timeStrToMins(startStr, 420);
+    const startMin = timeStrToMins(startStr, isWknd ? 480 : 420);
     const nowMin = now.getHours() * 60 + now.getMinutes();
 
     let isQuiet = false;
@@ -738,19 +739,19 @@
       saveSettings();
     }
 
-    // Rulează restul actualizării ecranului fără condiția fixă 22-07
     document.getElementById('clock').textContent = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
     updateCountdown(now);
     if (window.AndroidCeas && window.AndroidCeas.getServiceState) {
-      const st = window.AndroidCeas.getServiceState().split('|');      const svcRunning = (st.at(0) === '1');
-      if (svcRunning && !isRunning) {
+      const st = window.AndroidCeas.getServiceState().split('|');
+      const svcRunning = (st[0] === '1');
+      if (svcRunning && !isRunning && !isQuiet) {
         isRunning = true;
         const pBtn = document.getElementById('powerBtn');
         if (pBtn) { pBtn.textContent = 'PORNIT (Apasă pentru OFF)'; pBtn.className = 'power-btn on'; }
         try { saveSettings(); } catch (e) {}
       }
-        
-      const phase = st.at(1), rem = parseInt(st.at(2), 10) || 0, setC = st.at(3) || '1', svcMin = parseInt(st.at(4), 10);
+
+      const phase = st[1], rem = parseInt(st[2], 10) || 0, setC = st[3] || '1', svcMin = parseInt(st[4], 10);
       if (!isNaN(svcMin) && svcMin !== exDurationMinutes) {
         exDurationMinutes = svcMin;
         document.getElementById('exMinutesInput').value = exDurationMinutes;
@@ -769,11 +770,14 @@
     }
   };
 
-    try { syncToCeasService(); } catch (e) {}
-  setInterval(() => { try { syncFromService(); } catch (e) {} }, 250);
-    
+  try { syncToCeasService(); } catch (e) {}
+  try { syncFromService(); } catch (e) {}
+  setInterval(syncFromService, 500);
 })();
-</script>                                               </script>
-    
+</script>
 </body>
 </html>
+
+        
+
+

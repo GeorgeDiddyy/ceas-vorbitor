@@ -239,14 +239,16 @@ public class CeasService extends Service {
         PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             ? PendingIntent.getForegroundService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
             : PendingIntent.getService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent showPi = PendingIntent.getActivity(this, 8898, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(wake.getTimeInMillis(), showPi), pi);
             } else {
                 am.setExact(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
             }
         } catch (Exception ignored) {}
     }
+
         private Set<Integer> parsePctCsv(String csv) {
         Set<Integer> set = new HashSet<>();
         if (csv == null || csv.trim().isEmpty()) return set;
@@ -720,14 +722,18 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning && !isQuietNightHour()) {
+        if ((isRunning || exModeEnabled || batAlarmEnabled || lowBatAlarmEnabled) && !isQuietNightHour()) {
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
-            PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
+            restart.setAction(ACT_REFRESH);
+            PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                ? PendingIntent.getForegroundService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE)
+                : PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-            if (am != null) am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 500, pi);
+            if (am != null) am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 400, pi);
         }
         super.onTaskRemoved(rootIntent);
     }
+
 
     @Override public IBinder onBind(Intent intent) { return null; }
 

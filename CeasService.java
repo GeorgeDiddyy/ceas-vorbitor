@@ -515,10 +515,7 @@ public class CeasService extends Service {
             refreshNotifNow();
         }
         long nowMs = System.currentTimeMillis();
-        PowerManager pmTick = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (pmTick != null && !pmTick.isInteractive() && (isRunning || exModeEnabled) && (nowMs / 1000L) % 3 == 0) {
-            updateMediaSessionState();
-        }
+        
         
         if (exModeEnabled && !"idle".equals(exPhase)) {
             long remMs = exEndTime - nowMs;

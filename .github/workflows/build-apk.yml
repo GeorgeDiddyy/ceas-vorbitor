@@ -28,19 +28,6 @@ jobs:
           npx cap add android
           sed -i 's/<application/<uses-permission android:name="android.permission.FOREGROUND_SERVICE" \/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" \/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n    <uses-permission android:name="android.permission.WAKE_LOCK" \/>\n    <uses-permission android:name="android.permission.VIBRATE" \/>\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" \/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
           sed -i 's/<\/application>/    <service android:name=".CeasService" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" android:exported="false" \/>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
-                    mkdir -p android/app/src/main/res/xml
-          cat << 'EOF' > android/app/src/main/res/xml/vol_acc_cfg.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-              android:accessibilityEventTypes="typeContextClicked"
-              android:accessibilityFeedbackType="feedbackGeneric"
-              android:accessibilityFlags="flagRequestFilterKeyEvents"
-              android:canRequestFilterKeyEvents="true"
-              android:canRetrieveWindowContent="false"
-              android:notificationTimeout="100" />
-          EOF
-          sed -i 's/<\/application>/    <service android:name=".VolumeKeyAccessibilityService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true"><intent-filter><action android:name="android.accessibilityservice.AccessibilityService" \/><\/intent-filter><meta-data android:name="android.accessibilityservice" android:resource="@xml\/vol_acc_cfg" \/><\/service>\n    <\/application>/' android/app/src/main/AndroidManifest.xml
-
           cp CeasService.java android/app/src/main/java/com/ceas/vorbitor/CeasService.java
           cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/MainActivity.java
           package com.ceas.vorbitor;
@@ -155,172 +142,21 @@ jobs:
                   }
               }
 
-              private final Handler keyHandler = new Handler(Looper.getMainLooper());
-              private Runnable keyUpTask = null;
-              private Runnable keyDownTask = null;
-              private boolean keyUpHeld = false;
-              private boolean keyDownHeld = false;
-
-              private void changePhoneVolume(int dir) {
-                  android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
-                  if (am != null) {
-                      am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
-                          dir > 0 ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER,
-                          android.media.AudioManager.FLAG_SHOW_UI);
-                  }
-              }
-
               @Override
               public boolean dispatchKeyEvent(KeyEvent e) {
-                  if (!CeasService.isRunning) return super.dispatchKeyEvent(e);
-                  int code = e.getKeyCode();
-                  if (code == KeyEvent.KEYCODE_VOLUME_UP) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                          if (e.getRepeatCount() == 0) {
-                              keyUpHeld = false;
-                              keyUpTask = () -> {
-                                  keyUpHeld = true;
-                                  changePhoneVolume(1);
-                              };
-                              keyHandler.postDelayed(keyUpTask, 350);
-                          } else {
-                              keyUpHeld = true;
-                              changePhoneVolume(1);
-                          }
-                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                          if (keyUpTask != null) { keyHandler.removeCallbacks(keyUpTask); keyUpTask = null; }
-                          if (!keyUpHeld) sendSvc(CeasService.ACT_SPEAK_TIME);
-                          keyUpHeld = false;
-                      }
+                      if (!CeasService.isRunning) return super.dispatchKeyEvent(e);
+                      if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_SPEAK_TIME);
                       return true;
                   }
-                  if (CeasService.exModeEnabled && code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                          if (e.getRepeatCount() == 0) {
-                              keyDownHeld = false;
-                              keyDownTask = () -> {
-                                  keyDownHeld = true;
-                                  changePhoneVolume(-1);
-                              };
-                              keyHandler.postDelayed(keyDownTask, 350);
-                          } else {
-                              keyDownHeld = true;
-                              changePhoneVolume(-1);
-                          }
-                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                          if (keyDownTask != null) { keyHandler.removeCallbacks(keyDownTask); keyDownTask = null; }
-                          if (!keyDownHeld) sendSvc(CeasService.ACT_EX_TOGGLE);
-                          keyDownHeld = false;
-                      }
+                  if (CeasService.exModeEnabled && e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_EX_TOGGLE);
                       return true;
                   }
                   return super.dispatchKeyEvent(e);
               }
-
           }
           EOF
-          cat << 'EOF' > android/app/src/main/java/com/ceas/vorbitor/VolumeKeyAccessibilityService.java
-          package com.ceas.vorbitor;
-          import android.accessibilityservice.AccessibilityService;
-          import android.content.*;
-          import android.media.AudioManager;
-          import android.os.*;
-          import android.view.KeyEvent;
-          import android.view.accessibility.AccessibilityEvent;
-
-          public class VolumeKeyAccessibilityService extends AccessibilityService {
-              private final Handler keyHandler = new Handler(Looper.getMainLooper());
-              private Runnable keyUpHoldLoop = null;
-              private Runnable keyDownHoldLoop = null;
-              private boolean keyUpHeld = false;
-              private boolean keyDownHeld = false;
-
-              private void sendSvc(String action) {
-                  try {
-                      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-                      if (pm != null) {
-                          PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CeasVorbitor::VolKeyWake");
-                          wl.acquire(3000L);
-                      }
-                  } catch (Exception ignored) {}
-                  Intent i = new Intent(this, CeasService.class);
-                  i.setAction(action);
-                  CeasService inst = CeasService.activeInstance;
-                  if (inst != null) {
-                      new Handler(Looper.getMainLooper()).post(() -> inst.onStartCommand(i, 0, 0));
-                  } else {
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
-                      else startService(i);
-                  }
-              }
-
-
-              private void changePhoneVolume(int dir) {
-                  AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-                  if (am != null) {
-                      am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                          dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                          AudioManager.FLAG_SHOW_UI);
-                  }
-              }
-
-              @Override
-              protected boolean onKeyEvent(KeyEvent e) {
-                  if (!CeasService.isRunning) return super.onKeyEvent(e);
-                  int code = e.getKeyCode();
-                  if (code == KeyEvent.KEYCODE_VOLUME_UP) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                          if (e.getRepeatCount() == 0) {
-                              keyUpHeld = false;
-                              if (keyUpHoldLoop != null) keyHandler.removeCallbacks(keyUpHoldLoop);
-                              keyUpHoldLoop = new Runnable() {
-                                  @Override
-                                  public void run() {
-                                      keyUpHeld = true;
-                                      changePhoneVolume(1);
-                                      keyHandler.postDelayed(this, 85);
-                                  }
-                              };
-                              keyHandler.postDelayed(keyUpHoldLoop, 280);
-                          }
-                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                          if (keyUpHoldLoop != null) { keyHandler.removeCallbacks(keyUpHoldLoop); keyUpHoldLoop = null; }
-                          if (!keyUpHeld) sendSvc(CeasService.ACT_SPEAK_TIME);
-                          keyUpHeld = false;
-                      }
-                      return true;
-                  }
-                  if (CeasService.exModeEnabled && code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                          if (e.getRepeatCount() == 0) {
-                              keyDownHeld = false;
-                              if (keyDownHoldLoop != null) keyHandler.removeCallbacks(keyDownHoldLoop);
-                              keyDownHoldLoop = new Runnable() {
-                                  @Override
-                                  public void run() {
-                                      keyDownHeld = true;
-                                      changePhoneVolume(-1);
-                                      keyHandler.postDelayed(this, 85);
-                                  }
-                              };
-                              keyHandler.postDelayed(keyDownHoldLoop, 280);
-                          }
-                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                          if (keyDownHoldLoop != null) { keyHandler.removeCallbacks(keyDownHoldLoop); keyDownHoldLoop = null; }
-                          if (!keyDownHeld) sendSvc(CeasService.ACT_EX_TOGGLE);
-                          keyDownHeld = false;
-                      }
-                      return true;
-                  }
-                  return super.onKeyEvent(e);
-              }
-
-              @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
-              @Override public void onInterrupt() {}
-          }
-          EOF
-
-
           npx cap sync android
           cd android
           chmod +x gradlew

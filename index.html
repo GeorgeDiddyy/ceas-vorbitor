@@ -71,20 +71,13 @@
             <button class="counter-btn" onclick="changeInterval(1)">+</button>
         </div>
     </div>
+
     <div class="card">
         <h3>2. Sunet și Volum aplicație</h3>
         <div class="radio-group">
-            <label><input type="radio" name="mode" value="hour" onchange="toggleCustomBox(); saveSettings()"> Pronunță doar ora</label>
-            <label><input type="radio" name="mode" value="full" checked onchange="toggleCustomBox(); saveSettings()"> Pronunță ora și minutele</label>
-            <label><input type="radio" name="mode" value="beep" onchange="toggleCustomBox(); saveSettings()"> Doar sunet scurt (Beep)</label>
-            <label><input type="radio" name="mode" value="custom" onchange="toggleCustomBox(); saveSettings()"> Sunet personalizat (încarcă fișier)</label>
-        </div>
-        <div class="custom-audio-box" id="customAudioBox" style="display:none;">
-            <label class="file-btn">
-                📁 Alege fișier audio ceas (MP3/WAV)
-                <input type="file" id="audioFileInput" accept="audio/*" style="display:none;" onchange="handleAudioUpload(event)">
-            </label>
-            <span class="file-name" id="fileNameLabel">Niciun fișier selectat (max 3 MB)</span>
+            <label><input type="radio" name="mode" value="hour" onchange="saveSettings()"> Pronunță doar ora</label>
+            <label><input type="radio" name="mode" value="full" checked onchange="saveSettings()"> Pronunță ora și minutele</label>
+            <label><input type="radio" name="mode" value="beep" onchange="saveSettings()"> Doar sunet scurt (Beep)</label>
         </div>
         <div class="volume-box">
             <div class="volume-header">
@@ -94,6 +87,7 @@
             <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="100" oninput="updateVolume(this.value)">
         </div>
     </div>
+
     <div class="card">
         <h3>3. Selectează orele active</h3>
         <div class="hours-actions">
@@ -101,31 +95,31 @@
             <button class="small-action-btn" onclick="setAllHours(false)">Debifează toate</button>
         </div>
         <div class="hours-grid" id="hoursGrid"></div>
-          <div class="low-bat-box">
+        <div class="low-bat-box">
             <div class="bat-header" style="margin-bottom:6px;">
                 <span style="font-size:0.9rem;color:#ccc;font-weight:bold;">⏰ Programare automată ON/OFF:</span>
                 <button id="schedToggleBtn" class="bat-toggle on" onclick="toggleAutoSched()">ON</button>
             </div>
-                    <div style="display:flex;gap:8px;margin-bottom:8px;">
-                        <div style="flex:1;">
-                            <small style="color:#aaa;display:block;margin-bottom:4px;">🌙 Oprire la:</small>
-                            <input type="time" id="autoStopInput" value="22:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
-                        </div>
-                    </div>
-                    <div style="display:flex;gap:8px;">
-                        <div style="flex:1;">
-                            <small style="color:#aaa;display:block;margin-bottom:4px;">☀️ Pornire L–V:</small>
-                            <input type="time" id="autoStartInput" value="07:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
-                        </div>
-                        <div style="flex:1;">
-                            <small style="color:#aaa;display:block;margin-bottom:4px;">🏖️ Pornire S–D:</small>
-                            <input type="time" id="autoStartWeekendInput" value="08:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
-                        </div>
-                    </div>
-
-          </div>
+            <div style="display:flex;gap:8px;margin-bottom:8px;">
+                <div style="flex:1;">
+                    <small style="color:#aaa;display:block;margin-bottom:4px;">🌙 Oprire la:</small>
+                    <input type="time" id="autoStopInput" value="22:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
+                </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+                <div style="flex:1;">
+                    <small style="color:#aaa;display:block;margin-bottom:4px;">☀️ Pornire L–V:</small>
+                    <input type="time" id="autoStartInput" value="07:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
+                </div>
+                <div style="flex:1;">
+                    <small style="color:#aaa;display:block;margin-bottom:4px;">🏖️ Pornire S–D:</small>
+                    <input type="time" id="autoStartWeekendInput" value="08:00" onchange="onSchedChanged()" style="width:100%;box-sizing:border-box;background:#1a1d24;color:#fff;border:1px solid #444;border-radius:8px;padding:8px;font-size:1rem;">
+                </div>
+            </div>
+        </div>
     </div>
-        <div class="card">
+
+    <div class="card">
         <div class="bat-header">
             <h3 style="margin:0;">4. Alarmă încărcare baterie</h3>
             <button id="batToggleBtn" class="bat-toggle on" onclick="toggleBatteryAlert()">ON</button>
@@ -191,7 +185,6 @@
             <button class="counter-btn" onclick="changeExMin2(1)">+</button>
         </div>
 
-        
         <div class="loop-box">
             <div class="loop-row">
                 <label style="cursor:pointer;"><input type="checkbox" id="exLoopCheck" onchange="toggleExLoop()"> Buclă (pauză):</label>
@@ -212,41 +205,79 @@
                 <span>🗣️ Numărătoare vocală 3, 2, 1:</span>
                 <button id="exVoice321Btn" class="bat-toggle on" onclick="toggleVoice321()">ON</button>
             </div>
-                        <div class="rest-controls">
+            <div class="rest-controls">
                 <span>🗣️ Spune vocal minutele la pornire:</span>
                 <button id="exVoiceDurBtn" class="bat-toggle on" onclick="onExVoiceDurToggle()">ON</button>
-                        </div>
-            
-            <div class="rest-controls">
-                <label style="cursor:pointer;"><input type="checkbox" id="exCustomSoundCheck" onchange="toggleExCustomSound()"> Sunet personalizat (MP3/WAV):</label>
-            </div>
-            <div class="custom-audio-box" id="exCustomAudioBox" style="display:none;">
-                <label class="file-btn">
-                    📁 Alege sunet exercițiu
-                    <input type="file" id="exAudioFileInput" accept="audio/*" style="display:none;" onchange="handleExAudioUpload(event)">
-                </label>
-                <span class="file-name" id="exFileNameLabel">Niciun fișier selectat (max 3 MB)</span>
             </div>
         </div>
         <div class="ex-display" id="exCountdownDisplay">Pregătit (02:00)</div>
         <button class="ex-btn" id="exManualBtn" onclick="toggleExerciseTimer()">▶ Start Cronometru</button>
     </div>
+
     <button class="test-btn" onclick="triggerAlert(true)">🔊 Testează sunetul ceasului</button>
     <p class="note">Volum Jos = Start/Stop Cronometru (sunete distincte) • Volum Sus = Pronunță ora.</p>
 </div>
+
+
 <script>
+(function() {
     const ALL_PCT_STEPS = Array.from({length: 20}, (_, i) => (i + 1) * 5);
     let isRunning = false, intervalMinutes = 60, appVolume = 1.0;
     let activeHours = Array.from({length: 24}, (_, i) => i >= 8 && i <= 22);
-    let customAudioData = null, customAudioName = "", currentAudioPlayer = null;
     let startEpochMinute = 0, batAlertEnabled = true, batteryRef = null;
     let selectedChargePcts = new Array(80, 85, 90, 95);
     let selectedDischargePcts = new Array(20, 15, 10);
     let lowBatAlertEnabled = false, batCustomAudioName = "";
     let exModeEnabled = true, exDurationMinutes = 2, exLoopEnabled = false, exRestSeconds = 30, exVoice321Enabled = true;
-    let exUseCustomSound = false, exCustomAudioData = null, exCustomAudioName = "";
+    let exDurationMinutes2 = parseInt(localStorage.getItem('cv_ex_min2') || '3', 10);
+    let exVoiceDurationEnabled = (localStorage.getItem('cv_ex_voice_dur') !== '0');
+    let autoSchedEnabled = true;
+
+    function timeStrToMins(str, fallback) {
+        if (!str || !str.includes(':')) return fallback;
+        const p = str.split(':');
+        const h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+        return (isNaN(h) || isNaN(m)) ? fallback : (h * 60 + m);
+    }
+
+    function updateSchedBtnUI() {
+        const b = document.getElementById('schedToggleBtn');
+        if (!b) return;
+        b.textContent = autoSchedEnabled ? 'ON' : 'OFF';
+        b.className = 'bat-toggle ' + (autoSchedEnabled ? 'on' : 'off');
+    }
+
+    window.toggleAutoSched = function() {
+        autoSchedEnabled = !autoSchedEnabled;
+        updateSchedBtnUI();
+        saveSettings();
+        if (window.AndroidCeas && window.AndroidCeas.refreshService) window.AndroidCeas.refreshService();
+    };
+
+    window.onSchedChanged = function() {
+        saveSettings();
+        try { syncFromService(); } catch (e) {}
+    };
 
     function syncToCeasService() {
+        const stopStr = (document.getElementById('autoStopInput') || {}).value || '22:00';
+        const startWeekdayStr = (document.getElementById('autoStartInput') || {}).value || '07:00';
+        const startWkndStr = (document.getElementById('autoStartWeekendInput') || {}).value || '08:00';
+        const nowD = new Date();
+        const stopM = timeStrToMins(stopStr, 1320);
+        const nowM = nowD.getHours() * 60 + nowD.getMinutes();
+        const targetD = new Date(nowD.getTime() + (nowM >= stopM ? 86400000 : 0));
+        const startStr = (targetD.getDay() === 0 || targetD.getDay() === 6) ? startWkndStr : startWeekdayStr;
+
+        try {
+            localStorage.setItem('ceas_custom_sched', JSON.stringify({
+                enabled: autoSchedEnabled,
+                stop: stopStr,
+                start: startWeekdayStr,
+                startWknd: startWkndStr
+            }));
+        } catch (e) {}
+
         if (!window.AndroidCeas || !window.AndroidCeas.syncConfig) return;
         const checkedRadio = document.querySelector('input[name="mode"]:checked');
         const mode = checkedRadio ? checkedRadio.value : 'full';
@@ -255,14 +286,18 @@
         const batTxt = document.getElementById('batCustomInput').value || 'Bateria e la {pct}%';
         const chargeCsv = selectedChargePcts.join(',');
         const dischargeCsv = selectedDischargePcts.join(',');
+
         window.AndroidCeas.syncConfig(
             intervalMinutes, startEpochMinute, mode, appVolume, hoursCsv,
             exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled,
             batAlertEnabled, chargeCsv, batSound, batTxt,
-            lowBatAlertEnabled, dischargeCsv
+            lowBatAlertEnabled, dischargeCsv,
+            autoSchedEnabled, stopM, timeStrToMins(startStr, 420)
         );
+        if (window.AndroidCeas && window.AndroidCeas.syncDualEx) {
+            window.AndroidCeas.syncDualEx(exDurationMinutes, exDurationMinutes2, exVoiceDurationEnabled);
+        }
     }
-
     function renderPctGrids() {
         const cGrid = document.getElementById('chargePctGrid');
         const dGrid = document.getElementById('dischargePctGrid');
@@ -293,19 +328,19 @@
         });
     }
 
-    function clearBatList(type) {
+    window.clearBatList = function(type) {
         if (type === 'charge') selectedChargePcts = new Array();
         else selectedDischargePcts = new Array();
         renderPctGrids();
         saveSettings();
-    }
+    };
 
-    function toggleBatCustomFileBox() {
+    window.toggleBatCustomFileBox = function() {
         const val = document.getElementById('batSoundSelect').value;
         document.getElementById('batCustomFileBox').style.display = (val === 'custom_file') ? 'block' : 'none';
-    }
+    };
 
-    function handleBatAudioUpload(e) {
+    window.handleBatAudioUpload = function(e) {
         const file = e.target.files.item(0); if (!file) return;
         const reader = new FileReader();
         reader.onload = function(ev) {
@@ -318,57 +353,69 @@
             saveSettings();
         };
         reader.readAsDataURL(file);
-    }
-        function testBatterySoundNow() {
+    };
+
+    window.testBatterySoundNow = function() {
         syncToCeasService();
         if (window.AndroidCeas && window.AndroidCeas.testBatteryAlarm) window.AndroidCeas.testBatteryAlarm();
         else playTripleBeep();
-    }
+    };
 
-    function toggleLowBatAlert() {
+    window.toggleLowBatAlert = function() {
         lowBatAlertEnabled = !lowBatAlertEnabled;
         updateBatteryUI();
         saveSettings();
         if (lowBatAlertEnabled && window.AndroidCeas && window.AndroidCeas.refreshService) window.AndroidCeas.refreshService();
-    }
+    };
 
-    function toggleExerciseMode() {
+    window.toggleExerciseMode = function() {
         exModeEnabled = !exModeEnabled;
         updateExerciseUI();
         saveSettings();
         if (exModeEnabled && window.AndroidCeas && window.AndroidCeas.refreshService) window.AndroidCeas.refreshService();
-    }
-    function toggleExLoop() { exLoopEnabled = document.getElementById('exLoopCheck').checked; saveSettings(); }
-    function toggleVoice321() { exVoice321Enabled = !exVoice321Enabled; updateExerciseUI(); saveSettings(); }
-    function toggleExCustomSound() {
-        exUseCustomSound = document.getElementById('exCustomSoundCheck').checked;
-        document.getElementById('exCustomAudioBox').style.display = exUseCustomSound ? 'block' : 'none';
-        saveSettings();
-    }
-    function handleExAudioUpload(e) {
-        const file = e.target.files.item(0); if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function(ev) {
-            exCustomAudioData = ev.target.result; exCustomAudioName = file.name;
-            document.getElementById('exFileNameLabel').textContent = "✅ Încărcat: " + exCustomAudioName;
-        };
-        reader.readAsDataURL(file);
-    }
-    function stepRestTime(dir) {
+    };
+
+    window.toggleExLoop = function() { exLoopEnabled = document.getElementById('exLoopCheck').checked; saveSettings(); };
+    window.toggleVoice321 = function() { exVoice321Enabled = !exVoice321Enabled; updateExerciseUI(); saveSettings(); };
+
+    window.stepRestTime = function(dir) {
         if (dir > 0) exRestSeconds = (exRestSeconds < 60) ? exRestSeconds + 10 : Math.min(3600, exRestSeconds + 60);
         else exRestSeconds = (exRestSeconds > 60) ? exRestSeconds - 60 : Math.max(10, exRestSeconds - 10);
         updateExerciseUI(); saveSettings();
-    }
-    function manualRestMinutes(val) {
+    };
+
+    window.manualRestMinutes = function(val) {
         let mins = parseInt(val, 10);
         if (!isNaN(mins) && mins >= 1) { exRestSeconds = Math.min(60, mins) * 60; updateExerciseUI(); saveSettings(); }
-    }
-    function changeExerciseMinutes(d) { exDurationMinutes = Math.min(60, Math.max(1, exDurationMinutes + d)); updateExerciseUI(); saveSettings(); }
-    function manualExerciseMinutes(val) {
+    };
+
+    window.changeExerciseMinutes = function(d) { exDurationMinutes = Math.min(60, Math.max(1, exDurationMinutes + d)); updateExerciseUI(); saveSettings(); };
+
+    window.manualExerciseMinutes = function(val) {
         let num = parseInt(val, 10);
         exDurationMinutes = isNaN(num) ? 2 : Math.min(60, Math.max(1, num));
         updateExerciseUI(); saveSettings();
-    }
+    };
+
+    window.changeExMin2 = function(delta) {
+        exDurationMinutes2 = Math.max(1, Math.min(120, exDurationMinutes2 + delta));
+        localStorage.setItem('cv_ex_min2', String(exDurationMinutes2));
+        updateExerciseUI(); syncToCeasService();
+    };
+
+    window.onExMin2Input = function(val) {
+        let n = parseInt(val, 10);
+        exDurationMinutes2 = isNaN(n) ? 3 : Math.max(1, Math.min(120, n));
+        localStorage.setItem('cv_ex_min2', String(exDurationMinutes2));
+        updateExerciseUI(); syncToCeasService();
+    };
+
+    window.onExVoiceDurToggle = function() {
+        exVoiceDurationEnabled = !exVoiceDurationEnabled;
+        localStorage.setItem('cv_ex_voice_dur', exVoiceDurationEnabled ? '1' : '0');
+        updateExerciseUI(); syncToCeasService();
+    };
+
     function updateExerciseUI() {
         const btn = document.getElementById('exToggleBtn');
         btn.textContent = exModeEnabled ? 'ON' : 'OFF';
@@ -379,47 +426,27 @@
         document.getElementById('exMinutesInput').value = exDurationMinutes;
         document.getElementById('exLoopCheck').checked = exLoopEnabled;
         document.getElementById('exRestLabel').textContent = (exRestSeconds < 60) ? (exRestSeconds + ' sec') : (Math.floor(exRestSeconds / 60) + ' min');
-                const el2 = document.getElementById('exMinInput2'); if (el2) el2.value = exDurationMinutes2;
+        const el2 = document.getElementById('exMinInput2'); if (el2) el2.value = exDurationMinutes2;
         const elV = document.getElementById('exVoiceDurBtn'); if (elV) { elV.textContent = exVoiceDurationEnabled ? 'ON' : 'OFF'; elV.className = 'bat-toggle ' + (exVoiceDurationEnabled ? 'on' : 'off'); }
-
-                if (window.AndroidCeas && window.AndroidCeas.syncDualEx) window.AndroidCeas.syncDualEx(exDurationMinutes, exDurationMinutes2, exVoiceDurationEnabled);
-        
-    }      let exDurationMinutes2 = parseInt(localStorage.getItem('cv_ex_min2') || '3', 10);
-    let exVoiceDurationEnabled = (localStorage.getItem('cv_ex_voice_dur') !== '0');
-    function changeExMin2(delta) {
-        exDurationMinutes2 = Math.max(1, Math.min(120, exDurationMinutes2 + delta));
-        localStorage.setItem('cv_ex_min2', String(exDurationMinutes2));
-        updateExerciseUI(); syncToCeasService();
-    }
-    function onExMin2Input(val) {
-        let n = parseInt(val, 10);
-        exDurationMinutes2 = isNaN(n) ? 3 : Math.max(1, Math.min(120, n));
-        localStorage.setItem('cv_ex_min2', String(exDurationMinutes2));
-        updateExerciseUI(); syncToCeasService();
-    }
-    function onExVoiceDurToggle() {
-        exVoiceDurationEnabled = !exVoiceDurationEnabled;
-        localStorage.setItem('cv_ex_voice_dur', exVoiceDurationEnabled ? '1' : '0');
-        updateExerciseUI(); syncToCeasService();
+        if (window.AndroidCeas && window.AndroidCeas.syncDualEx) window.AndroidCeas.syncDualEx(exDurationMinutes, exDurationMinutes2, exVoiceDurationEnabled);
     }
 
-        
-
-
-   function toggleExerciseTimer() {
+    window.toggleExerciseTimer = function() {
         if (!exModeEnabled) return;
         syncToCeasService();
         if (window.AndroidCeas && window.AndroidCeas.toggleExService) {
             window.AndroidCeas.toggleExService();
             setTimeout(syncFromService, 150);
         }
-    }
-    function toggleBatteryAlert() {
+    };
+
+    window.toggleBatteryAlert = function() {
         batAlertEnabled = !batAlertEnabled;
         updateBatteryUI();
         saveSettings();
         if (batAlertEnabled && window.AndroidCeas && window.AndroidCeas.refreshService) window.AndroidCeas.refreshService();
-    }
+    };
+
     function updateBatteryUI() {
         const btn = document.getElementById('batToggleBtn');
         btn.textContent = batAlertEnabled ? 'ON' : 'OFF';
@@ -428,49 +455,39 @@
         lBtn.textContent = lowBatAlertEnabled ? 'ON' : 'OFF';
         lBtn.className = 'bat-toggle ' + (lowBatAlertEnabled ? 'on' : 'off');
     }
+
     function playTripleBeep() { if (appVolume <= 0) return; playBeep(); setTimeout(playBeep, 450); setTimeout(playBeep, 900); }
+
     function checkBatteryStatus() {
         if (!batteryRef) return;
         const level = Math.round(batteryRef.level * 100), charging = batteryRef.charging;
         document.getElementById('batStatusLabel').textContent = 'Baterie actuală: ' + level + '% (' + (charging ? '⚡ Se încarcă' : 'Pe baterie') + ')';
     }
+
     function initBatteryMonitor() {
         if ('getBattery' in navigator) {
             navigator.getBattery().then(bat => { batteryRef = bat; checkBatteryStatus(); bat.addEventListener('levelchange', checkBatteryStatus); bat.addEventListener('chargingchange', checkBatteryStatus); });
         }
     }
-    function toggleCustomBox() {
-        const mode = document.querySelector('input[name="mode"]:checked').value;
-        document.getElementById('customAudioBox').style.display = (mode === 'custom') ? 'block' : 'none';
-    }
-    function handleAudioUpload(e) {
-        const file = e.target.files.item(0); if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function(ev) {
-            customAudioData = ev.target.result; customAudioName = file.name;
-            document.getElementById('fileNameLabel').textContent = "✅ Încărcat: " + customAudioName;
-        };
-        reader.readAsDataURL(file);
-    }
-    function playCustomAudio() {
-        if (appVolume <= 0 || !customAudioData) return;
-        if (currentAudioPlayer) { currentAudioPlayer.pause(); currentAudioPlayer.currentTime = 0; }
-        currentAudioPlayer = new Audio(customAudioData); currentAudioPlayer.volume = appVolume; currentAudioPlayer.play().catch(() => {});
-    }
-    function updateVolume(val) { const num = parseInt(val, 10); appVolume = num / 100; document.getElementById('volumeLabel').textContent = num + '%'; saveSettings(); }
+
+    window.updateVolume = function(val) { const num = parseInt(val, 10); appVolume = num / 100; document.getElementById('volumeLabel').textContent = num + '%'; saveSettings(); };
+
     function isMinuteMatched(d) {
         const m = d.getMinutes();
         if (intervalMinutes === 60) return m === 0;
         return ((Math.floor(d.getTime() / 60000) - startEpochMinute) % intervalMinutes) === 0;
     }
+
     function updateIntervalUI() {
         document.getElementById('intervalInput').value = intervalMinutes;
         const hint = document.getElementById('intervalHint');
         hint.textContent = (intervalMinutes === 60) ? "minute (La oră fixă)" : (intervalMinutes === 1 ? "minut (În fiecare minut)" : "minute (Din " + intervalMinutes + " în " + intervalMinutes + " min)");
     }
-    function changeInterval(d) { intervalMinutes = Math.min(60, Math.max(1, intervalMinutes + d)); startEpochMinute = Math.floor(Date.now() / 60000); updateIntervalUI(); saveSettings(); }
-    function manualInterval(val) { let num = parseInt(val, 10); intervalMinutes = isNaN(num) ? 60 : Math.min(60, Math.max(1, num)); startEpochMinute = Math.floor(Date.now() / 60000); updateIntervalUI(); saveSettings(); }
-        function updateCountdown(now) {
+
+    window.changeInterval = function(d) { intervalMinutes = Math.min(60, Math.max(1, intervalMinutes + d)); startEpochMinute = Math.floor(Date.now() / 60000); updateIntervalUI(); saveSettings(); };
+    window.manualInterval = function(val) { let num = parseInt(val, 10); intervalMinutes = isNaN(num) ? 60 : Math.min(60, Math.max(1, num)); startEpochMinute = Math.floor(Date.now() / 60000); updateIntervalUI(); saveSettings(); };
+
+    function updateCountdown(now) {
         const box = document.getElementById('countdown');
         if (!isRunning) { box.textContent = "Ceas oprit (apasă ON pentru pornire)"; box.className = "countdown-box stopped"; return; }
         box.className = "countdown-box";
@@ -478,7 +495,7 @@
         let nextTime = new Date(now.getTime()); nextTime.setMilliseconds(0); nextTime.setSeconds(0); nextTime.setMinutes(nextTime.getMinutes() + 1);
         for (let i = 0; i < 1445; i++) {
             const h = nextTime.getHours(), m = nextTime.getMinutes();
-            if (activeHours.item ? activeHours.at(h) : activeHours.slice(h, h + 1).pop()) {
+            if (activeHours[h]) {
                 if (isMinuteMatched(nextTime)) {
                     const diffSec = Math.floor((nextTime - now) / 1000);
                     const hrs = Math.floor(diffSec / 3600), mins = Math.floor((diffSec % 3600) / 60), secs = diffSec % 60;
@@ -489,20 +506,23 @@
             nextTime.setMinutes(nextTime.getMinutes() + 1);
         }
     }
-    function setAllHours(state) { activeHours = Array(24).fill(state); saveSettings(); renderHours(); }
+
+    window.setAllHours = function(state) { activeHours = Array(24).fill(state); saveSettings(); renderHours(); };
+
     const grid = document.getElementById('hoursGrid');
     function renderHours() {
         grid.innerHTML = '';
         for (let i = 0; i < 24; i++) {
             const btn = document.createElement('button');
-            const isAct = activeHours.slice(i, i + 1).pop();
+            const isAct = activeHours[i];
             btn.className = 'hour-btn' + (isAct ? ' active' : '');
             btn.textContent = (i < 10 ? '0' + i : i) + ':00';
-            btn.onclick = () => { activeHours.splice(i, 1, !isAct); saveSettings(); renderHours(); };
+            btn.onclick = () => { activeHours[i] = !isAct; saveSettings(); renderHours(); };
             grid.appendChild(btn);
         }
     }
-    function saveSettings() {
+
+    window.saveSettings = function() {
         const checkedRadio = document.querySelector('input[name="mode"]:checked');
         const mode = checkedRadio ? checkedRadio.value : 'full';
         const batSound = document.getElementById('batSoundSelect').value || 'triple_beep';
@@ -511,10 +531,11 @@
             mode, activeHours, intervalMinutes, volume: Math.round(appVolume * 100),
             batAlertEnabled, selectedChargePcts, batSound, batTxt, batCustomAudioName,
             lowBatAlertEnabled, selectedDischargePcts, isRunning, startEpochMinute,
-            exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled, exUseCustomSound
+            exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled
         }));
         syncToCeasService();
-    }
+    };
+
     function applyRunningState(runState) {
         isRunning = runState;
         const btn = document.getElementById('powerBtn');
@@ -529,6 +550,17 @@
         }
     }
     function loadSettings() {
+        try {
+            const sc = JSON.parse(localStorage.getItem('ceas_custom_sched') || localStorage.getItem('ceas_custom_sched_v1') || 'null');
+            if (sc) {
+                if (sc.enabled !== undefined) autoSchedEnabled = !!sc.enabled;
+                if (sc.stop && document.getElementById('autoStopInput')) document.getElementById('autoStopInput').value = sc.stop;
+                if (sc.start && document.getElementById('autoStartInput')) document.getElementById('autoStartInput').value = sc.start;
+                if (sc.startWknd && document.getElementById('autoStartWeekendInput')) document.getElementById('autoStartWeekendInput').value = sc.startWknd;
+            }
+        } catch (e) {}
+        updateSchedBtnUI();
+
         const saved = JSON.parse(localStorage.getItem('ceas_settings_native_v2') || localStorage.getItem('ceas_settings_native_v1'));
         let shouldAutoStart = false;
         if (saved) {
@@ -557,11 +589,12 @@
             if (radio) radio.checked = true;
             shouldAutoStart = !!saved.isRunning;
         }
-        toggleCustomBox(); toggleBatCustomFileBox(); updateIntervalUI(); updateBatteryUI(); renderPctGrids(); updateExerciseUI(); renderHours(); initBatteryMonitor();
+        toggleBatCustomFileBox(); updateIntervalUI(); updateBatteryUI(); renderPctGrids(); updateExerciseUI(); renderHours(); initBatteryMonitor();
         syncToCeasService();
         if (shouldAutoStart) applyRunningState(true);
         else if ((exModeEnabled || batAlertEnabled || lowBatAlertEnabled) && window.AndroidCeas && window.AndroidCeas.refreshService) window.AndroidCeas.refreshService();
     }
+
     function playBeep() {
         if (appVolume <= 0) return;
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -570,7 +603,8 @@
         gain.gain.setValueAtTime(appVolume * 0.5, ctx.currentTime);
         osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.35);
     }
-    async function triggerAlert(isTest = false) {
+
+    window.triggerAlert = async function(isTest = false) {
         const now = new Date(), h = now.getHours(), m = now.getMinutes();
         const mode = document.querySelector('input[name="mode"]:checked').value;
         if (mode === 'beep') { playBeep(); return; }
@@ -580,31 +614,48 @@
                 await window.Capacitor.Plugins.TextToSpeech.speak({ text, lang: 'ro-RO', rate: 0.95, pitch: 1.0, volume: appVolume, category: 'ambient' });
             }
         } catch (e) {}
-    }
+    };
+
     function syncFromService() {
         const now = new Date();
-        const nowMin = now.getHours() * 60 + now.getMinutes();
         const isWknd = (now.getDay() === 0 || now.getDay() === 6);
-        const stopParts = ((document.getElementById('autoStopInput') || {}).value || '22:00').split(':');
-        const startStr = isWknd ? ((document.getElementById('autoStartWeekendInput') || {}).value || '08:00') : ((document.getElementById('autoStartInput') || {}).value || '07:00');
-        const startParts = startStr.split(':');
-        const stopMin = parseInt(stopParts.at(0), 10) * 60 + parseInt(stopParts.at(1), 10);
-        const startMin = parseInt(startParts.at(0), 10) * 60 + parseInt(startParts.at(1), 10);
-        const isNight = (stopMin > startMin) ? (nowMin >= stopMin || nowMin < startMin) : (nowMin >= stopMin && nowMin < startMin);
+        const stopStr = (document.getElementById('autoStopInput') || {}).value || '22:00';
+        const startStr = isWknd
+            ? ((document.getElementById('autoStartWeekendInput') || {}).value || '08:00')
+            : ((document.getElementById('autoStartInput') || {}).value || '07:00');
+        const stopMin = timeStrToMins(stopStr, 1320);
+        const startMin = timeStrToMins(startStr, isWknd ? 480 : 420);
+        const nowMin = now.getHours() * 60 + now.getMinutes();
 
-        if (isNight && isRunning) {
+        let isQuiet = false;
+        if (autoSchedEnabled && stopMin !== startMin) {
+            isQuiet = (stopMin < startMin)
+                ? (nowMin >= stopMin && nowMin < startMin)
+                : (nowMin >= stopMin || nowMin < startMin);
+        }
+
+        if (isQuiet && isRunning) {
             localStorage.setItem('ceas_auto_resume_morning', '1');
             applyRunningState(false);
-        } else if (!isNight && !isRunning && localStorage.getItem('ceas_auto_resume_morning') === '1') {
+        } else if (!isQuiet && !isRunning && localStorage.getItem('ceas_auto_resume_morning') === '1') {
             localStorage.removeItem('ceas_auto_resume_morning');
             applyRunningState(true);
             saveSettings();
         }
+
         document.getElementById('clock').textContent = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
         updateCountdown(now);
         if (window.AndroidCeas && window.AndroidCeas.getServiceState) {
             const st = window.AndroidCeas.getServiceState().split('|');
-            const phase = st.at(1), rem = parseInt(st.at(2), 10) || 0, setC = st.at(3) || '1', svcMin = parseInt(st.at(4), 10);
+            const svcRunning = (st[0] === '1');
+            if (svcRunning && !isRunning && !isQuiet) {
+                isRunning = true;
+                const pBtn = document.getElementById('powerBtn');
+                if (pBtn) { pBtn.textContent = 'PORNIT (Apasă pentru OFF)'; pBtn.className = 'power-btn on'; }
+                try { saveSettings(); } catch (e) {}
+            }
+
+            const phase = st[1], rem = parseInt(st[2], 10) || 0, setC = st[3] || '1', svcMin = parseInt(st[4], 10);
             if (!isNaN(svcMin) && svcMin !== exDurationMinutes) {
                 exDurationMinutes = svcMin;
                 document.getElementById('exMinutesInput').value = exDurationMinutes;
@@ -622,162 +673,17 @@
             }
         }
     }
-    function togglePower() {
+
+    window.togglePower = function() {
         const nextState = !isRunning;
         if (nextState) startEpochMinute = Math.floor(Date.now() / 60000);
         applyRunningState(nextState);
         saveSettings();
-    }
+    };
+
     loadSettings();
-    
-</script>
-<script>
-(function(){
-  let autoSchedEnabled = true;
-
-  function timeStrToMins(str, fallback) {
-    if (!str || !str.includes(':')) return fallback;
-    const p = str.split(':');
-    const h = parseInt(p[0], 10), m = parseInt(p[1], 10);
-    return (isNaN(h) || isNaN(m)) ? fallback : (h * 60 + m);
-  }
-
-  function updateSchedBtnUI() {
-    const b = document.getElementById('schedToggleBtn');
-    if (!b) return;
-    b.textContent = autoSchedEnabled ? 'ON' : 'OFF';
-    b.className = 'bat-toggle ' + (autoSchedEnabled ? 'on' : 'off');
-  }
-
-  window.toggleAutoSched = function() {
-    autoSchedEnabled = !autoSchedEnabled;
-    updateSchedBtnUI();
-    saveSettings();
-    if (window.AndroidCeas && window.AndroidCeas.refreshService) window.AndroidCeas.refreshService();
-  };
-
-  window.onSchedChanged = function() {
-    saveSettings();
-    try { syncFromService(); } catch (e) {}
-  };
-
-  try {
-    const sc = JSON.parse(localStorage.getItem('ceas_custom_sched') || localStorage.getItem('ceas_custom_sched_v1') || 'null');
-    if (sc) {
-      if (sc.enabled !== undefined) autoSchedEnabled = !!sc.enabled;
-      if (sc.stop && document.getElementById('autoStopInput')) document.getElementById('autoStopInput').value = sc.stop;
-      if (sc.start && document.getElementById('autoStartInput')) document.getElementById('autoStartInput').value = sc.start;
-      if (sc.startWknd && document.getElementById('autoStartWeekendInput')) document.getElementById('autoStartWeekendInput').value = sc.startWknd;
-    }
-  } catch (e) {}
-  updateSchedBtnUI();
-
-  syncToCeasService = function() {
-    const stopStr = (document.getElementById('autoStopInput') || {}).value || '22:00';
-    const startWeekdayStr = (document.getElementById('autoStartInput') || {}).value || '07:00';
-    const startWkndStr = (document.getElementById('autoStartWeekendInput') || {}).value || '08:00';
-    const nowD = new Date();
-    const stopM = timeStrToMins(stopStr, 1320);
-    const nowM = nowD.getHours() * 60 + nowD.getMinutes();
-    const targetD = new Date(nowD.getTime() + (nowM >= stopM ? 86400000 : 0));
-    const startStr = (targetD.getDay() === 0 || targetD.getDay() === 6) ? startWkndStr : startWeekdayStr;
-
-    try {
-      localStorage.setItem('ceas_custom_sched', JSON.stringify({
-        enabled: autoSchedEnabled,
-        stop: stopStr,
-        start: startWeekdayStr,
-        startWknd: startWkndStr
-      }));
-    } catch (e) {}
-
-    if (!window.AndroidCeas || !window.AndroidCeas.syncConfig) return;
-    const checkedRadio = document.querySelector('input[name="mode"]:checked');
-    const mode = checkedRadio ? checkedRadio.value : 'full';
-    const hoursCsv = activeHours.map(v => v ? '1' : '0').join(',');
-    const batSound = document.getElementById('batSoundSelect').value || 'triple_beep';
-    const batTxt = document.getElementById('batCustomInput').value || 'Bateria e la {pct}%';
-    const chargeCsv = selectedChargePcts.join(',');
-    const dischargeCsv = selectedDischargePcts.join(',');
-
-    window.AndroidCeas.syncConfig(
-      intervalMinutes, startEpochMinute, mode, appVolume, hoursCsv,
-      exModeEnabled, exDurationMinutes, exLoopEnabled, exRestSeconds, exVoice321Enabled,
-      batAlertEnabled, chargeCsv, batSound, batTxt,
-      lowBatAlertEnabled, dischargeCsv,
-      autoSchedEnabled, stopM, timeStrToMins(startStr, 420)
-    );
-    if (window.AndroidCeas && window.AndroidCeas.syncDualEx) {
-      window.AndroidCeas.syncDualEx(exDurationMinutes, exDurationMinutes2, exVoiceDurationEnabled);
-    }
-  };
-
-  syncFromService = function() {
-    const now = new Date();
-    const isWknd = (now.getDay() === 0 || now.getDay() === 6);
-    const stopStr = (document.getElementById('autoStopInput') || {}).value || '22:00';
-    const startStr = isWknd
-      ? ((document.getElementById('autoStartWeekendInput') || {}).value || '08:00')
-      : ((document.getElementById('autoStartInput') || {}).value || '07:00');
-    const stopMin = timeStrToMins(stopStr, 1320);
-    const startMin = timeStrToMins(startStr, isWknd ? 480 : 420);
-    const nowMin = now.getHours() * 60 + now.getMinutes();
-
-    let isQuiet = false;
-    if (autoSchedEnabled && stopMin !== startMin) {
-      isQuiet = (stopMin < startMin)
-        ? (nowMin >= stopMin && nowMin < startMin)
-        : (nowMin >= stopMin || nowMin < startMin);
-    }
-
-    if (isQuiet && isRunning) {
-      localStorage.setItem('ceas_auto_resume_morning', '1');
-      applyRunningState(false);
-    } else if (!isQuiet && !isRunning && localStorage.getItem('ceas_auto_resume_morning') === '1') {
-      localStorage.removeItem('ceas_auto_resume_morning');
-      applyRunningState(true);
-      saveSettings();
-    }
-
-    document.getElementById('clock').textContent = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
-    updateCountdown(now);
-    if (window.AndroidCeas && window.AndroidCeas.getServiceState) {
-      const st = window.AndroidCeas.getServiceState().split('|');
-      const svcRunning = (st[0] === '1');
-      if (svcRunning && !isRunning && !isQuiet) {
-        isRunning = true;
-        const pBtn = document.getElementById('powerBtn');
-        if (pBtn) { pBtn.textContent = 'PORNIT (Apasă pentru OFF)'; pBtn.className = 'power-btn on'; }
-        try { saveSettings(); } catch (e) {}
-      }
-
-      const phase = st[1], rem = parseInt(st[2], 10) || 0, setC = st[3] || '1', svcMin = parseInt(st[4], 10);
-      if (!isNaN(svcMin) && svcMin !== exDurationMinutes) {
-        exDurationMinutes = svcMin;
-        document.getElementById('exMinutesInput').value = exDurationMinutes;
-      }
-      const disp = document.getElementById('exCountdownDisplay');
-      if (phase === 'idle') {
-        disp.style.color = 'var(--accent)';
-        disp.textContent = 'Pregătit (' + String(exDurationMinutes).padStart(2, '0') + ':00)';
-        document.getElementById('exManualBtn').textContent = '▶ Start Cronometru';
-      } else {
-        const tStr = String(Math.floor(rem / 60)).padStart(2, '0') + ':' + String(rem % 60).padStart(2, '0');
-        disp.style.color = (phase === 'work') ? 'var(--accent)' : 'var(--warn)';
-        disp.textContent = (phase === 'work' ? (exLoopEnabled ? '💪 Seria ' + setC + ': ' : '💪 ') : '😮‍💨 Pauză: ') + tStr;
-        document.getElementById('exManualBtn').textContent = '⏹ Oprește Cronometrul';
-      }
-    }
-  };
-
-  try { syncToCeasService(); } catch (e) {}
-  try { syncFromService(); } catch (e) {}
-  setInterval(syncFromService, 500);
+    setInterval(syncFromService, 500);
 })();
 </script>
 </body>
 </html>
-
-        
-
-

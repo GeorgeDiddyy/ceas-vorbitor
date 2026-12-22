@@ -209,43 +209,56 @@ public class CeasService extends Service {
         handler.postDelayed(() -> speakText(finalMsg, 0.98f), delayMs);
     }
 
+    private int getEffectiveStartMinuteForCalendar(Calendar c) {
+        int dow = c.get(Calendar.DAY_OF_WEEK);
+        boolean isWknd = (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY);
+        return isWknd ? (8 * 60) : autoStartMinuteOfDay;
+    }
+
     private boolean isQuietNightHour() {
         if (!autoScheduleEnabled) return false;
         Calendar c = Calendar.getInstance();
         int nowMin = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
-        if (autoStopMinuteOfDay == autoStartMinuteOfDay) return false;
-        if (autoStopMinuteOfDay < autoStartMinuteOfDay) {
-            return (nowMin >= autoStopMinuteOfDay && nowMin < autoStartMinuteOfDay);
+        int startMin = getEffectiveStartMinuteForCalendar(c);
+        if (autoStopMinuteOfDay == startMin) return false;
+        if (autoStopMinuteOfDay < startMin) {
+            return (nowMin >= autoStopMinuteOfDay && nowMin < startMin);
         } else {
-            return (nowMin >= autoStopMinuteOfDay || nowMin < autoStartMinuteOfDay);
+            return (nowMin >= autoStopMinuteOfDay || nowMin < startMin);
         }
     }
 
     private void scheduleAutoStartWakeAlarm() {
-        if (!autoScheduleEnabled || autoStopMinuteOfDay == autoStartMinuteOfDay) return;
+        if (!autoScheduleEnabled) return;
         AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
         if (am == null) return;
         Calendar wake = Calendar.getInstance();
         int nowMin = wake.get(Calendar.HOUR_OF_DAY) * 60 + wake.get(Calendar.MINUTE);
-        wake.set(Calendar.HOUR_OF_DAY, autoStartMinuteOfDay / 60);
-        wake.set(Calendar.MINUTE, autoStartMinuteOfDay % 60);
+        int todayStartMin = getEffectiveStartMinuteForCalendar(wake);
+        if (nowMin >= todayStartMin) wake.add(Calendar.DAY_OF_MONTH, 1);
+        int targetStartMin = getEffectiveStartMinuteForCalendar(wake);
+        if (autoStopMinuteOfDay == targetStartMin) return;
+
+        wake.set(Calendar.HOUR_OF_DAY, targetStartMin / 60);
+        wake.set(Calendar.MINUTE, targetStartMin % 60);
         wake.set(Calendar.SECOND, 0);
         wake.set(Calendar.MILLISECOND, 0);
-        if (nowMin >= autoStartMinuteOfDay) wake.add(Calendar.DAY_OF_MONTH, 1);
 
         Intent i = new Intent(this, CeasService.class);
         i.setAction(ACT_START);
         PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             ? PendingIntent.getForegroundService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
             : PendingIntent.getService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent showPi = PendingIntent.getActivity(this, 8898, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(wake.getTimeInMillis(), showPi), pi);
             } else {
                 am.setExact(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
             }
         } catch (Exception ignored) {}
     }
+
         private Set<Integer> parsePctCsv(String csv) {
         Set<Integer> set = new HashSet<>();
         if (csv == null || csv.trim().isEmpty()) return set;
@@ -759,14 +772,18 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (isRunning && !isQuietNightHour()) {
+        if ((isRunning || exModeEnabled || batAlarmEnabled || lowBatAlarmEnabled) && !isQuietNightHour()) {
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
-            PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
+            restart.setAction(ACT_REFRESH);
+            PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                ? PendingIntent.getForegroundService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE)
+                : PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-            if (am != null) am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 500, pi);
+            if (am != null) am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 400, pi);
         }
         super.onTaskRemoved(rootIntent);
     }
+
 
     @Override public IBinder onBind(Intent intent) { return null; }
 

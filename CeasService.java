@@ -19,8 +19,7 @@ public class CeasService extends Service {
     public static String voiceMode = "full";
     public static float volume = 1.0f;
     public static boolean[] activeHours = new boolean[24];
-    public static volatile CeasService activeInstance = null;
-    
+
     public static boolean batAlarmEnabled = true;
     public static int batTargetPercent = 95;
     public static String batChargeListCsv = "80,85,90,95";
@@ -239,16 +238,14 @@ public class CeasService extends Service {
         PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             ? PendingIntent.getForegroundService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
             : PendingIntent.getService(this, 8899, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent showPi = PendingIntent.getActivity(this, 8898, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                am.setAlarmClock(new AlarmManager.AlarmClockInfo(wake.getTimeInMillis(), showPi), pi);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
             } else {
                 am.setExact(AlarmManager.RTC_WAKEUP, wake.getTimeInMillis(), pi);
             }
         } catch (Exception ignored) {}
     }
-
         private Set<Integer> parsePctCsv(String csv) {
         Set<Integer> set = new HashSet<>();
         if (csv == null || csv.trim().isEmpty()) return set;
@@ -357,9 +354,7 @@ public class CeasService extends Service {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else if (isRunning && nextAnnMs > nowMs) {
             b.setContentTitle("⏰ " + nextStr).setContentText(exModeEnabled ? ("Volum Jos: Cronometru (" + exDurationMinutes + "m) • Volum Sus: Ora") : "Volum Sus: Spune ora")
-                  .setWhen(nextAnnMs).setShowWhen(true).setUsesChronometer(true);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
-            
+             .setUsesChronometer(false);
         } else if (batAlarmEnabled || lowBatAlarmEnabled) {
             b.setContentTitle("🔋 Monitorizare baterie activă").setContentText("Volum Sus: Spune ora • Volum Jos: Cronometru").setUsesChronometer(false);
         } else {
@@ -367,53 +362,21 @@ public class CeasService extends Service {
         }
         return b.build();
     }
-
-
-
-    
-    
-
-
-
-
-
-
-
-
-        private BroadcastReceiver volumeReceiver;
-    private long lastScreenOffVolMs = 0L;
-    private int lastScreenOffDir = 0;
-    private boolean screenOffHoldingVol = false;
-    private Runnable screenOffSingleTapTask = null;
-    private volatile int ignoreVolTarget = -1;
-
-    private void updateMediaSessionState() {
+        private void updateMediaSessionState() {
         if (mediaSession == null) return;
-        mediaSession.setPlaybackToLocal(new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build());
-        mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
-        mediaSession.setPlaybackState(new PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)
-            .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
-            .build());
-        mediaSession.setActive(isRunning || exModeEnabled);
+        if (isRunning) {
+            mediaSession.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
+                @Override public void onAdjustVolume(int direction) {
+                    if (direction > 0) handler.post(() -> speakCurrentTimeNow());
+                    else if (direction < 0) handler.post(() -> toggleExercise());
+                }
+            });
+            mediaSession.setActive(true);
+        } else {
+            mediaSession.setPlaybackToLocal(new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build());
+            mediaSession.setActive(false);
+        }
     }
-
-
-   
-
-    
-    
-
-    
-
-
-    
-
-
-    
 
     private void refreshNotifNow() {
         if (isQuietNightHour() || (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled)) {
@@ -515,8 +478,7 @@ public class CeasService extends Service {
             refreshNotifNow();
         }
         long nowMs = System.currentTimeMillis();
-        
-        
+
         if (exModeEnabled && !"idle".equals(exPhase)) {
             long remMs = exEndTime - nowMs;
             if (remMs <= 0) {
@@ -566,7 +528,6 @@ public class CeasService extends Service {
         @Override
     public void onCreate() {
         super.onCreate();
-        activeInstance = this;
         for (int i = 7; i <= 22; i++) activeHours[i] = true;
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) { wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CeasVorbitor::ServiceLock"); wakeLock.acquire(); }
@@ -577,67 +538,39 @@ public class CeasService extends Service {
         if (stickyBat != null) handleBatteryIntent(stickyBat);
 
         mediaSession = new MediaSession(this, "CeasVorbitorSvcMedia");
-        mediaSession.setCallback(new MediaSession.Callback() {});
-        mediaSession.setPlaybackState(new PlaybackState.Builder()
-            .setActions(0L)
-            .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
-            .build());
-        updateMediaSessionState();
-            AudioManager amFocus = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        if (amFocus != null) {
-            amFocus.requestAudioFocus(focusChange -> {
-                if (isRunning || exModeEnabled) {
-                    handler.postDelayed(this::updateMediaSessionState, 250);
-                }
-            }, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
-        }
-           volumeReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                if (intent == null || !"android.media.VOLUME_CHANGED_ACTION".equals(intent.getAction())) return;
-                int stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1);
-                if (stream != AudioManager.STREAM_MUSIC) return;
-                int newVol = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1);
-                int prevVol = intent.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1);
-                if (newVol < 0 || prevVol < 0 || newVol == prevVol) return;
-                if (ignoreVolTarget == newVol) { ignoreVolTarget = -1; return; }
-
-                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-                if (pm != null && pm.isInteractive()) return;
-                if (!isRunning && !exModeEnabled) return;
-
-                int diff = newVol - prevVol;
-                long now = System.currentTimeMillis();
-                if (now - lastScreenOffVolMs < 320 && ((diff > 0 && lastScreenOffDir > 0) || (diff < 0 && lastScreenOffDir < 0))) {
-                    if (screenOffSingleTapTask != null) { handler.removeCallbacks(screenOffSingleTapTask); screenOffSingleTapTask = null; }
-                    screenOffHoldingVol = true;
-                    lastScreenOffVolMs = now;
-                    return;
-                }
-
-                lastScreenOffVolMs = now;
-                lastScreenOffDir = diff > 0 ? 1 : -1;
-                screenOffHoldingVol = false;
-                final int restoreVol = prevVol;
-                if (screenOffSingleTapTask != null) handler.removeCallbacks(screenOffSingleTapTask);
-                screenOffSingleTapTask = () -> {
-                    screenOffSingleTapTask = null;
-                    if (!screenOffHoldingVol) {
-                        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-                        if (am != null) { ignoreVolTarget = restoreVol; am.setStreamVolume(AudioManager.STREAM_MUSIC, restoreVol, 0); }
-                        if (lastScreenOffDir > 0 && isRunning) speakCurrentTimeNow();
-                        else if (lastScreenOffDir < 0 && exModeEnabled) toggleExercise();
-                    }
-                };
-                handler.postDelayed(screenOffSingleTapTask, 320);
+        mediaSession.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { toggleExercise(); }
+            @Override public void onPause() { toggleExercise(); }
+            @Override public void onSkipToNext() {
+                if (!exModeEnabled) return;
+                exDurationMinutes = (exDurationMinutes >= 5) ? 1 : (exDurationMinutes + 1);
+                vibrateShort(80);
+                speakText(exDurationMinutes == 1 ? "Un minut" : exDurationMinutes + " minute", 1.05f);
+                refreshNotifNow();
             }
-        };
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_EXPORTED);
-        } else {
-            registerReceiver(volumeReceiver, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
-        }
-     
+            @Override public void onSkipToPrevious() {
+                if (!exModeEnabled) return;
+                exDurationMinutes = (exDurationMinutes <= 1) ? 5 : (exDurationMinutes - 1);
+                vibrateShort(80);
+                speakText(exDurationMinutes == 1 ? "Un minut" : exDurationMinutes + " minute", 1.05f);
+                refreshNotifNow();
+            }
+            @Override public boolean onMediaButtonEvent(Intent i) {
+                if (!exModeEnabled && !isRunning) return super.onMediaButtonEvent(i);
+                KeyEvent ke = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                if (ke != null && ke.getAction() == KeyEvent.ACTION_DOWN && ke.getRepeatCount() == 0) {
+                    int c = ke.getKeyCode();
+                    if (c == KeyEvent.KEYCODE_MEDIA_NEXT) { onSkipToNext(); return true; }
+                    if (c == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { onSkipToPrevious(); return true; }
+                    if (c == KeyEvent.KEYCODE_MEDIA_PLAY || c == KeyEvent.KEYCODE_MEDIA_PAUSE || c == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || c == KeyEvent.KEYCODE_HEADSETHOOK) { toggleExercise(); return true; }
+                }
+                return super.onMediaButtonEvent(i);
+            }
+        });
+        mediaSession.setPlaybackState(new PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            .setState(PlaybackState.STATE_PLAYING, 0, 1.0f).build());
+        updateMediaSessionState();
     }
 
     @Override
@@ -648,11 +581,6 @@ public class CeasService extends Service {
             lastTriggeredKey = "";
         }
         if (isQuietNightHour()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIF_ID, buildLiveChronoNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIF_ID, buildLiveChronoNotif());
-            }
             if (isRunning) {
                 wasRunningBeforeNight = true;
                 isRunning = false;
@@ -662,15 +590,9 @@ public class CeasService extends Service {
             stopForeground(true); stopSelf(); return START_NOT_STICKY;
         }
         if (!isRunning && !exModeEnabled && !batAlarmEnabled && !lowBatAlarmEnabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIF_ID, buildLiveChronoNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIF_ID, buildLiveChronoNotif());
-            }
             if (mediaSession != null) mediaSession.setActive(false);
             stopForeground(true); stopSelf(); return START_NOT_STICKY;
         }
-
         if (!keepAudio) {
             keepAudio = true;
             audioThread = new Thread(() -> {
@@ -719,29 +641,21 @@ public class CeasService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if ((isRunning || exModeEnabled || batAlarmEnabled || lowBatAlarmEnabled) && !isQuietNightHour()) {
+        if (isRunning && !isQuietNightHour()) {
             Intent restart = new Intent(getApplicationContext(), CeasService.class);
-            restart.setAction(ACT_REFRESH);
-            PendingIntent pi = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                ? PendingIntent.getForegroundService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE)
-                : PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent pi = PendingIntent.getService(this, 1, restart, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-            if (am != null) am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 400, pi);
+            if (am != null) am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 500, pi);
         }
         super.onTaskRemoved(rootIntent);
     }
-
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override
     public void onDestroy() {
-        activeInstance = null;
         keepAudio = false; handler.removeCallbacks(ticker);
         try { if (batteryReceiver != null) unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
-              try { if (volumeReceiver != null) unregisterReceiver(volumeReceiver); } catch (Exception ignored) {}
-        
-        
         if (customMediaPlayer != null) { try { customMediaPlayer.release(); } catch (Exception ignored) {} }
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (tts != null) { tts.stop(); tts.shutdown(); }

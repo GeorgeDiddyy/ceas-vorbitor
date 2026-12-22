@@ -354,7 +354,11 @@ public class CeasService extends Service {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
         } else if (isRunning && nextAnnMs > nowMs) {
             b.setContentTitle("⏰ " + nextStr).setContentText(exModeEnabled ? ("Volum Jos: Cronometru (" + exDurationMinutes + "m) • Volum Sus: Ora") : "Volum Sus: Spune ora")
-             .setUsesChronometer(false);
+                          .setWhen(nextAnnMs)
+             .setShowWhen(true)
+             .setUsesChronometer(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true);
+            
         } else if (batAlarmEnabled || lowBatAlarmEnabled) {
             b.setContentTitle("🔋 Monitorizare baterie activă").setContentText("Volum Sus: Spune ora • Volum Jos: Cronometru").setUsesChronometer(false);
         } else {

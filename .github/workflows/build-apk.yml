@@ -142,19 +142,68 @@ jobs:
                   }
               }
 
+              private final Handler keyHandler = new Handler(Looper.getMainLooper());
+              private Runnable keyUpTask = null;
+              private Runnable keyDownTask = null;
+              private boolean keyUpHeld = false;
+              private boolean keyDownHeld = false;
+
+              private void changePhoneVolume(int dir) {
+                  android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                  if (am != null) {
+                      am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                          dir > 0 ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER,
+                          android.media.AudioManager.FLAG_SHOW_UI);
+                  }
+              }
+
               @Override
               public boolean dispatchKeyEvent(KeyEvent e) {
-                      if (!CeasService.isRunning) return super.dispatchKeyEvent(e);
-                      if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_SPEAK_TIME);
+                  if (!CeasService.isRunning) return super.dispatchKeyEvent(e);
+                  int code = e.getKeyCode();
+                  if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                          if (e.getRepeatCount() == 0) {
+                              keyUpHeld = false;
+                              keyUpTask = () -> {
+                                  keyUpHeld = true;
+                                  changePhoneVolume(1);
+                              };
+                              keyHandler.postDelayed(keyUpTask, 350);
+                          } else {
+                              keyUpHeld = true;
+                              changePhoneVolume(1);
+                          }
+                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                          if (keyUpTask != null) { keyHandler.removeCallbacks(keyUpTask); keyUpTask = null; }
+                          if (!keyUpHeld) sendSvc(CeasService.ACT_SPEAK_TIME);
+                          keyUpHeld = false;
+                      }
                       return true;
                   }
-                  if (CeasService.exModeEnabled && e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendSvc(CeasService.ACT_EX_TOGGLE);
+                  if (CeasService.exModeEnabled && code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                          if (e.getRepeatCount() == 0) {
+                              keyDownHeld = false;
+                              keyDownTask = () -> {
+                                  keyDownHeld = true;
+                                  changePhoneVolume(-1);
+                              };
+                              keyHandler.postDelayed(keyDownTask, 350);
+                          } else {
+                              keyDownHeld = true;
+                              changePhoneVolume(-1);
+                          }
+                      } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                          if (keyDownTask != null) { keyHandler.removeCallbacks(keyDownTask); keyDownTask = null; }
+                          if (!keyDownHeld) sendSvc(CeasService.ACT_EX_TOGGLE);
+                          keyDownHeld = false;
+                      }
                       return true;
                   }
                   return super.dispatchKeyEvent(e);
               }
+
           }
           EOF
           npx cap sync android

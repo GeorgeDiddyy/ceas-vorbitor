@@ -701,26 +701,23 @@ public class CeasService extends Service {
             .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
             .build());
         updateMediaSessionState();
-         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             AudioManager amCb = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             if (amCb != null) {
                 amCb.registerAudioPlaybackCallback(new AudioManager.AudioPlaybackCallback() {
                     private boolean otherAudioPlaying = false;
                     @Override
                     public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
-                  
-                        boolean nowPlaying = false;
+                        int mediaCount = 0;
                         if (configs != null) {
                             for (AudioPlaybackConfiguration cfg : configs) {
-                                if (cfg.getClientPid() == android.os.Process.myPid()) continue;
-
                                 int usage = cfg.getAudioAttributes().getUsage();
                                 if (usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME) {
-                                    nowPlaying = true;
-                                    break;
+                                    mediaCount++;
                                 }
                             }
                         }
+                        boolean nowPlaying = (mediaCount >= 2) || (!keepAudio && mediaCount >= 1);
                         if (nowPlaying && !otherAudioPlaying) {
                             try {
                                 if (mediaSession != null) mediaSession.setActive(false);
@@ -742,6 +739,7 @@ public class CeasService extends Service {
                 }, handler);
             }
         }
+
            
     }
 

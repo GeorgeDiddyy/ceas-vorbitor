@@ -701,7 +701,47 @@ public class CeasService extends Service {
             .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
             .build());
         updateMediaSessionState();
-            
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            AudioManager amCb = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (amCb != null) {
+                amCb.registerAudioPlaybackCallback(new AudioManager.AudioPlaybackCallback() {
+                    private boolean otherAudioPlaying = false;
+                    @Override
+                    public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
+                        int mySilentId = (silentTrack != null) ? silentTrack.getAudioSessionId() : -1;
+                        boolean nowPlaying = false;
+                        if (configs != null) {
+                            for (AudioPlaybackConfiguration cfg : configs) {
+                                if (cfg.getAudioSessionId() == mySilentId) continue;
+                                int usage = cfg.getAudioAttributes().getUsage();
+                                if (usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME) {
+                                    nowPlaying = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (nowPlaying && !otherAudioPlaying) {
+                            try {
+                                if (mediaSession != null) mediaSession.setActive(false);
+                            } catch (Exception ignored) {}
+                        } else if (otherAudioPlaying && !nowPlaying) {
+                            handler.postDelayed(() -> {
+                                if (isRunning || exModeEnabled) {
+                                    try {
+                                        if (mediaSession != null) {
+                                            mediaSession.setActive(false);
+                                            updateMediaSessionState();
+                                        }
+                                    } catch (Exception ignored) {}
+                                }
+                            }, 1500);
+                        }
+                        otherAudioPlaying = nowPlaying;
+                    }
+                }, handler);
+            }
+        }
+           
     }
 
     @Override

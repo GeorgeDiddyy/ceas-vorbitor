@@ -708,11 +708,12 @@ public class CeasService extends Service {
                     private boolean otherAudioPlaying = false;
                     @Override
                     public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
-                        int mySilentId = (silentTrack != null) ? silentTrack.getAudioSessionId() : -1;
+                  
                         boolean nowPlaying = false;
                         if (configs != null) {
                             for (AudioPlaybackConfiguration cfg : configs) {
-                                if (cfg.getAudioSessionId() == mySilentId) continue;
+                                if (cfg.getClientPid() == android.os.Process.myPid()) continue;
+
                                 int usage = cfg.getAudioAttributes().getUsage();
                                 if (usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME) {
                                     nowPlaying = true;

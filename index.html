@@ -680,11 +680,12 @@
         applyRunningState(nextState);
         saveSettings();
     };
-
     loadSettings();
-        syncFromService();
-    
+    const _initNow = new Date();
+    document.getElementById('clock').textContent = String(_initNow.getHours()).padStart(2, '0') + ':' + String(_initNow.getMinutes()).padStart(2, '0') + ':' + String(_initNow.getSeconds()).padStart(2, '0');
     setInterval(syncFromService, 500);
+    
+
 })();
 </script>
 </body>
